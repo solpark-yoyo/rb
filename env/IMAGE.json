@@ -1,6 +1,6 @@
 {
- "tag": "rb-embodisteer:h100",
- "ddiff_tag": "rb-embodisteer:h100",
+ "tag": "parksol/rb:embody_v0",
+ "ddiff_tag": "parksol/rb:embody_v0",
  "run": "rb EmbodiSteer reproduction (arXiv 2606.12965)",
  "server": "H100 (driver 565.57.01, Docker 27.3.1) + A100 (driver 570.133.07, Docker 20.10.7); build on geonsoo RTX 4090",
  "base": "junwha/ddiff-base:cu12.4.1-py3.10-torch-251214",
@@ -8,10 +8,10 @@
  "stack": "python 3.10 / torch 2.9.0+cu126 + torchvision 0.24.0+cu126 (base CUDA 12.4.1); official pin torch 2.7.1+cu128 NOT used",
  "forks": "/opt/embodisteer/third_party/{maniskill@856cebe6,curobo@dc5840e7} (editable; cuRobo TORCH_CUDA_ARCH_LIST=8.0;8.9;9.0+PTX)",
  "ref": "vd_jepa/env",
- "ddiff_tar": "rb-embodisteer-h100.ddiff.tar.gz",
- "ddiff_tar_bytes": 1092647010,
- "note": "built 2026-12-03 on geonsoo. GPU smoke (cuRobo FK, Vulkan render) must run on H100/A100: geonsoo host driver 535 (CUDA 12.2) cannot run cu126 torch (Error 804). CPU smoke passed; cuRobo .so have sm_80/89/90 SASS + sm_90 PTX (cuobjdump).",
- "ddiff_tar_sha256": "8e4e5c1e6ea225198498d26dbd3952412f2e577b96ef24cb7fc02fbe17d5b254",
+ "ddiff_tar": "parksol-rb-embody_v0.ddiff.tar.gz",
+ "ddiff_tar_bytes": 1092336763,
+ "note": "built 2026-12-03 on geonsoo. GPU smoke (cuRobo FK, Vulkan render) must run on H100/A100: geonsoo host driver 535 (CUDA 12.2) cannot run cu126 torch (Error 804). CPU smoke passed; cuRobo .so have sm_80/89/90 SASS + sm_90 PTX (cuobjdump). TARGET inside the tar rewritten to parksol/rb:embody_v0 (DockerDiff _prepare_tag turns '/' into '-'); ddiff load restores that exact name.",
+ "ddiff_tar_sha256": "e7773dc99ad9a7bedfbf4468ff18e5849408651db2cc876375593a7d67559855",
  "image_id": "sha256:3e7c8aaafdf2d4dcc068fcb20b36cd6ebd70b5922baead257f277035bd8b6541",
  "base_id": "sha256:6247c6ffc1b41065aa8704271910fa7626179575d364c74da8d3cdc60ad7b5e9",
  "built": "2026-12-03 on geonsoo (RTX 4090)"

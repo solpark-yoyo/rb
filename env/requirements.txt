@@ -1,4 +1,4 @@
-# rb-embodisteer:h100 — top-level pins = EmbodiSteer environment/base-requirements.txt + simulation-requirements.txt
+# parksol/rb:embody_v0 — top-level pins = EmbodiSteer environment/base-requirements.txt + simulation-requirements.txt
 # (official commit in ori_rb_0/baselines/EmbodiSteer), EXCEPT:
 #   - torch==2.7.1+cu128 / torchvision==0.22.1+cu128 and the cu128 --extra-index-url are removed: the base image's
 #     torch 2.9.0+cu126 (+ torchvision 0.24.0+cu126) is kept via constraints-base.txt (H100 driver 565 = CUDA <= 12.7; see README)

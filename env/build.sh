@@ -25,8 +25,14 @@ run docker build -t "${TAG}" "${ENVD}" || exit 1
 mkdir -p "${ENVD}/ddiff"
 run bash -c "cd '${ENVD}/ddiff' && '${DDIFF_BIN}' diff '${BASE}' '${TAG}'" || exit 1
 made="${ENVD}/ddiff/$(echo "${TAG}" | sed 's#/#--#g; s#:#-#g').tar.gz"
-want="${ENVD}/ddiff/$(echo "${TAG}" | tr ':' '-').ddiff.tar.gz"
-[[ "${DRY_RUN}" == 1 ]] || { [[ -f "${made}" ]] && mv -f "${made}" "${want}"; (cd "${ENVD}/ddiff" && sha256sum "$(basename "${want}")" > "$(basename "${want}").sha256"); }
+want="${ENVD}/ddiff/$(echo "${TAG}" | sed 's#/#-#g; s#:#-#g').ddiff.tar.gz"   # parksol/rb:embody_v0 → parksol-rb-embody_v0.ddiff.tar.gz
+retarget() {   # DockerDiff _prepare_tag 가 '/' 를 '-' 로 바꿔 TARGET 에 적음 → tar 안 .ddiff-image/TARGET 을 진짜 tag 로 고쳐 다시 묶음 (ddiff load 가 그 이름 그대로 복원)
+  local t; t="$(mktemp -d "${ENVD}/ddiff/.retarget.XXXXXX")" || return 1
+  tar xzf "$1" -C "${t}" && [[ -d "${t}/.ddiff-image" ]] && printf '%s' "${TAG}" > "${t}/.ddiff-image/TARGET" \
+    && tar czf "$1.tmp" -C "${t}" .ddiff-image && mv -f "$1.tmp" "$1"; local rc=$?; rm -rf "${t}" "$1.tmp"; return ${rc}
+}
+[[ "${DRY_RUN}" == 1 ]] || { for m in "${made}" "${ENVD}/ddiff/$(echo "${TAG}" | sed 's#[/:]#-#g').tar.gz"; do [[ -f "${m}" ]] && { mv -f "${m}" "${want}"; break; }; done; retarget "${want}" || { echo "Error: TARGET 고치기 실패 (${want})" >&2; exit 1; }
+                             (cd "${ENVD}/ddiff" && sha256sum "$(basename "${want}")" > "$(basename "${want}").sha256"); }
 [[ "${DRY_RUN}" == 1 ]] || python3 - "${ENVD}/IMAGE.json" "$(basename "${want}")" "$(stat -c %s "${want}" 2>/dev/null || echo 0)" <<'PY'
 import json, sys
 p, name, size = sys.argv[1], sys.argv[2], int(sys.argv[3])

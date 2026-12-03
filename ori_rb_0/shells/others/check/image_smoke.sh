@@ -1,6 +1,6 @@
 #!/bin/bash
 # =====================================================================================================
-# Check: 실행 image (rb-embodisteer:h100, ../env/) 안에서 import·cuRobo kernel·workflow dry-run — image 가 있을 때만 (없으면 exit 3)
+# Check: 실행 image (parksol/rb:embody_v0, ../env/) 안에서 import·cuRobo kernel·workflow dry-run — image 가 있을 때만 (없으면 exit 3)
 #   Run (host):   bash shells/others/check/image_smoke.sh             (ROOT 에서; IMAGE=<tag> IMAGE_PY=<python>, 기본 env/IMAGE.json)
 #                   → docker run --rm [--gpus all -e NVIDIA_DRIVER_CAPABILITIES=all] -v ROOT:/workspace/root <image> bash <this> --inside
 #                 GPUS=all|none|'"device=2"' (기본: host 에 nvidia-smi 가 있으면 all, 없으면 none = CPU 만)

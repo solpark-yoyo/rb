@@ -1,7 +1,7 @@
 # rb run image: EmbodiSteer (arXiv 2606.12965) reproduction → target servers H100 (driver 565.57.01, CUDA <= 12.7) and A100 (driver 570.133.07)
 # base  : junwha/ddiff-base:cu12.4.1-py3.10-torch-251214  (python 3.10 / torch 2.9.0+cu126 (base CUDA 12.4.1))
 # format: same as vd_jepa/env/Dockerfile (ref div_prf)
-# move  : ddiff diff junwha/ddiff-base:cu12.4.1-py3.10-torch-251214 rb-embodisteer:h100  →  폐쇄망: ddiff load <tar>  (두 서버의 base 이미지 ID가 같아야 함)
+# move  : ddiff diff junwha/ddiff-base:cu12.4.1-py3.10-torch-251214 parksol/rb:embody_v0  →  폐쇄망: ddiff load <tar>  (두 서버의 base 이미지 ID가 같아야 함)
 # rules : no ENV, no caches in layers, base torch stack pinned (constraints-base.txt). Context = env/ after `bash env/prepare_context.sh` (no network for code).
 # torch : official pin is torch 2.7.1+cu128; cu128 wheels need driver >= 570 → unusable on the H100 server (565 / CUDA 12.7).
 #         We keep the base torch 2.9.0+cu126 (README "torch 결정"). Code ROOT is NOT baked in (mounted at run); the two pinned forks are (editable, /opt/embodisteer/third_party).

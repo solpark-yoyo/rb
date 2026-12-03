@@ -6,7 +6,7 @@
 #    ROOT        repo root; default = first dir above this file that has both utils_local/ and shells/
 #    ES_PY       python to use; default ${ROOT}/../envs/embodisteer-sim/bin/python (prefix env, NOT `conda run`);
 #                if that env is absent but the docker image python /ddiff-base/py3.10-torch2.9.0/.venv/bin/python exists
-#                (image rb-embodisteer:h100, ../env/README.md), that one
+#                (image parksol/rb:embody_v0, ../env/README.md), that one
 #    GPU         physical GPU id(s) -> CUDA_VISIBLE_DEVICES. Default 2. Only 2 or 3 allowed on this server (never 0/1).
 #    ES_EXP      result bucket: exp_main (default) | exp_smoke. exp_smoke moves data/ckpt/eval under workdir/online/exp_smoke/.
 #    DRY_RUN=1   print commands only (run_cmd); bodies also pass --dry-run to run_sim_workflow.py

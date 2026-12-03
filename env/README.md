@@ -1,7 +1,8 @@
-# env — 실행 image rb-embodisteer:h100 (EmbodiSteer 재현)
+# env — 실행 image parksol/rb:embody_v0 (EmbodiSteer 재현)
 
 자리: code ROOT 옆 `rb/env/` (vd_jepa/env 와 같은 틀). 아래 `bash env/…` 는 `rb/` 에서 (ROOT 에서는 `bash ../env/…`); script 가 code ROOT (`ori_rb_0`) 를 스스로 찾음 (ROOT= 로 덮어씀).
-build 완료 (2026-12-03, geonsoo RTX 4090): image ID `sha256:3e7c8aaa…6541`, base ID `sha256:6247c6ff…b5e9`, ddiff tar `ddiff/rb-embodisteer-h100.ddiff.tar.gz` 1,092,647,010 B (sha256 `8e4e5c1e…5b254`). 대상 = H100·A100 (폐쇄망). aigpu07102 는 docker 권한 없음.
+build 완료 (2026-12-03, geonsoo RTX 4090): image `parksol/rb:embody_v0`, image ID `sha256:3e7c8aaa…6541`, base ID `sha256:6247c6ff…b5e9`, ddiff tar `ddiff/parksol-rb-embody_v0.ddiff.tar.gz` 1,092,336,763 B (sha256 `e7773dc9…59855`). 대상 = H100·A100 (폐쇄망). aigpu07102 는 docker 권한 없음.
+TARGET 고침: DockerDiff 의 `_prepare_tag` 가 tag 의 '/' 를 '-' 로 바꿔 tar 안 `.ddiff-image/TARGET` 에 적으므로, `build.sh` 가 ddiff diff 뒤 tar 를 풀어 TARGET 을 진짜 tag (`parksol/rb:embody_v0`) 로 고치고 다시 묶는다 → `ddiff load` 가 그 이름 그대로 복원 (geonsoo 에서 round-trip 으로 이름·ID 같음 확인). 그래서 `load.sh` 의 retag 는 필요 없음.
 GPU 점검 주의: geonsoo host driver 535 (CUDA 12.2) 에서는 image 의 cu126 torch 가 GPU 를 못 봄 (Error 804; GeForce 는 forward compatibility 미지원). 그래서 `image_smoke.sh` 의 GPU 부분 (cuRobo FK, Vulkan render) 은 H100·A100 에 load 한 뒤 돌린다. CPU 부분은 geonsoo 에서 통과, cuobjdump 로 cuRobo .so 에 sm_80/sm_89/sm_90 SASS + sm_90 PTX 확인.
 
 | 항목 | 값 |
@@ -11,7 +12,7 @@ GPU 점검 주의: geonsoo host driver 535 (CUDA 12.2) 에서는 image 의 cu126
 | 더한 것 | `requirements.txt` (공식 base+simulation pin, torch 줄 뺌) + `constraints-sim.txt` (돌던 conda env 의 pip freeze), apt (Vulkan·EGL·GL·ffmpeg·git·g++·ninja), Vulkan ICD json |
 | forks (image 안 고정 자리) | `/opt/embodisteer/third_party/maniskill` (856cebe6, `-e --no-deps`), `/opt/embodisteer/third_party/curobo` (dc5840e7, `-e --no-build-isolation`, `TORCH_CUDA_ARCH_LIST="8.0;8.9;9.0+PTX"`) |
 | code ROOT | image 에 **넣지 않음** (run 때 mount; vd_jepa 와 같음) |
-| tar | `ddiff/rb-embodisteer-h100.ddiff.tar.gz` (+ `.sha256`) = `ddiff diff <base> rb-embodisteer:h100`. 예상 1.2–2 GB (압축 전 layer ~3.5 GB: pip ~2.4 GB 중 warp 356M·ray 162M·opencv 166M·scipy 109M, forks ~0.7 GB, apt ~0.3 GB) |
+| tar | `ddiff/parksol-rb-embody_v0.ddiff.tar.gz` (+ `.sha256`) = `ddiff diff <base> parksol/rb:embody_v0`. 예상 1.2–2 GB (압축 전 layer ~3.5 GB: pip ~2.4 GB 중 warp 356M·ray 162M·opencv 166M·scipy 109M, forks ~0.7 GB, apt ~0.3 GB) |
 
 ## torch 결정 (공식 pin 과 다름)
 - 공식 `environment/base-requirements.txt` 는 `torch==2.7.1+cu128`, `torchvision==0.22.1+cu128`. 로컬 conda env (`../envs/embodisteer-sim`) 도 이것.
@@ -25,7 +26,7 @@ GPU 점검 주의: geonsoo host driver 535 (CUDA 12.2) 에서는 image 의 cu126
 ## 파일
 - `Dockerfile` : 위 표. ENV 없음, layer 에 cache 없음 (`uv --no-cache`, apt lists·build/·/tmp 지움). cuRobo 는 `.git` 이 없어서 `SETUPTOOLS_SCM_PRETEND_VERSION_FOR_NVIDIA_CUROBO=0.0.post1.dev68` (로컬 env 와 같은 version) 을 RUN 줄에.
 - `prepare_context.sh [ROOT]` : `ROOT/baselines/EmbodiSteer/third_party/src/{maniskill,curobo}` → `env/_context/third_party/` (rsync; `.git`, `build/`, `dist/`, `*.egg-info`, `__pycache__`, `*.so` (로컬 torch 2.7.1 로 만든 cuRobo kernel — 반드시 빼야 함), ManiSkill `docs/`·`figures/` 뺌; ~0.7 GB), Vulkan json 3개 → `env/_context/vulkan/`. fork commit 이 `third_party/manifest.yaml` 과 다르면 멈춤 (FORCE=1). network 안 씀.
-- `build.sh` : prepare_context → `docker build -t rb-embodisteer:h100 env/` → `ddiff diff <base> <tag>` → `env/ddiff/rb-embodisteer-h100.ddiff.tar.gz` + `.sha256`, `IMAGE.json` 의 `ddiff_tar_bytes` 채움. `DRY_RUN=1` 은 명령만.
+- `build.sh` : prepare_context → `docker build -t parksol/rb:embody_v0 env/` → `ddiff diff <base> <tag>` → `env/ddiff/parksol-rb-embody_v0.ddiff.tar.gz` (tag 의 `/`·`:` → `-`; TARGET 을 진짜 tag 로 고침) + `.sha256`, `IMAGE.json` 의 `ddiff_tar_bytes` 채움. `DRY_RUN=1` 은 명령만.
 - `load.sh` : sha256 확인 → `ddiff load` → (이름 다르면) `docker tag` → docker run 예 출력. `DRY_RUN=1`.
 - `requirements.txt` (top-level pin + 이유 주석), `constraints-sim.txt` (돌던 env 의 freeze, torch stack·fork·torch 의 자체 deps 뺌), `.dockerignore` (ddiff tar 를 context 로 안 보냄).
 - 점검: `bash shells/others/check/image_smoke.sh` (ROOT 에서; image 안에서 import → SAPIEN CPU physics → GPU 있으면 cuRobo FK kernel·ManiSkill Vulkan render → workflow yaml 생성 + `run_sim_workflow.py --stage all --dry-run`). `--inside` 는 container 안에서 직접. 이 서버 conda env 로 `--inside` 전 단계 PASS 확인 (2026-12-03).
@@ -41,7 +42,7 @@ docker image inspect junwha/ddiff-base:cu12.4.1-py3.10-torch-251214 --format '{{
 DRY_RUN=1 bash env/build.sh && bash env/build.sh          # DDIFF_BIN=<ddiff 경로> 필요하면
 # 2. build 서버에서 바로 확인 (RTX 4090 = sm_89 → arch list 에 8.9 넣어 둠)
 bash ori_rb_0/shells/others/check/image_smoke.sh          # GPUS=all 기본 (nvidia-smi 있으면)
-# 3. 대상 서버로: env/ddiff/rb-embodisteer-h100.ddiff.tar.gz{,.sha256} + env/ + ori_rb_0 (+ datasets/maniskill_assets ~8 GB)
+# 3. 대상 서버로: env/ddiff/parksol-rb-embody_v0.ddiff.tar.gz{,.sha256} + env/ + ori_rb_0 (+ datasets/maniskill_assets ~8 GB)
 #    대상 서버 rb/ 에서:  bash env/load.sh   → 출력된 docker run 으로 들어가서  bash shells/others/check/image_smoke.sh --inside
 ```
 - cuRobo build 는 base 의 `/usr/local/cuda/bin/nvcc` 를 씀. 없으면 RUN 이 바로 멈춤 → 그때는 그 RUN 앞에 `apt-get install cuda-nvcc-12-4 cuda-cudart-dev-12-4 libcublas-dev-12-4 libcusparse-dev-12-4 libcusolver-dev-12-4 libcurand-dev-12-4` (+ `rm -rf /var/lib/apt/lists/*`) 를 넣는다 (CUDA apt repo 가 base 에 있어야 함).
