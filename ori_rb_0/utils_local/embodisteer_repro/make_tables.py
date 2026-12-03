@@ -194,10 +194,34 @@ def build_index(root: Path) -> list[dict]:
             "method": method, "obstacle": obstacle,
             "noise": ev.get("obstacle_observation_noise"),
             "finished_at": doc.get("finished_at") or "",
-            "v": [g("success_once_rate", 100.0), g("avg_max_reward_per_episode"),
-                  g("fail_rate_all", 100.0)],
+            "v": _with_var([g("success_once_rate", 100.0), g("avg_max_reward_per_episode"),
+                            g("fail_rate_all", 100.0)], g("std_max_reward_per_episode"),
+                           ev.get("num_eval_episodes")),
         })
     return recs
+
+
+def _with_var(v, rwd_std, n):
+    """v = [TSR%, RWD, COR%] -> v + [var(TSR), var(RWD), var(COR)] of the per-robot episode mean.
+    TSR/COR are Bernoulli episode outcomes (Agresti-Coull var p~(1-p~)/(n+4), p~=(x+2)/(n+4)), RWD uses the official per-episode std / n.
+    Unknown n -> None (no CI shown)."""
+    try:
+        n = int(n)
+    except (TypeError, ValueError):
+        return v + [None, None, None]
+    if n <= 0:
+        return v + [None, None, None]
+    def bern(x):  # Agresti-Coull (plus-four): non-zero width at 0 % / 100 %, close to Wilson
+        if x is None:
+            return None
+        pt = (x / 100.0 * n + 2) / (n + 4)
+        return pt * (1 - pt) / (n + 4) * 1e4
+    return v + [bern(v[0]), None if rwd_std is None else rwd_std ** 2 / n, bern(v[2])]
+
+
+def ci95(var):
+    """95 % normal-approx half width from a variance (None if unknown)."""
+    return None if var is None else 1.96 * math.sqrt(max(var, 0.0))
 
 
 _KEYS = "n_demo|seed|gamma|cbf_lambda|schedule|wpdiv|waypoint_div|noise_mm|robots"
@@ -262,6 +286,9 @@ def macro(per_robot: dict, robots=ROBOT_NAMES):
     for j in range(3):
         xs = [x[j] for x in rows if x[j] is not None]
         vals.append(sum(xs) / len(xs) if xs else None)
+    for j in range(3):  # macro mean of k independent robot means: var = sum(var_r) / k^2
+        vs = [x[j + 3] if len(x) > j + 3 else None for x in rows if x[j] is not None]
+        vals.append(ci95(sum(vs) / len(vs) ** 2) if vs and all(v is not None for v in vs) else None)
     return vals, len(rows)
 
 
@@ -272,12 +299,12 @@ def _f(v, j):
     return f"{v:.3f}".lstrip("0") if j == 1 else f"{v:.1f}"
 
 
-def cell(repro, paper, j, n=None, n_full=9):
-    """'repro (paper, Δ)'; ⏳ when repro missing; partial macro marked (k/9)."""
+def cell(repro, paper, j, n=None, n_full=9, ci=None):
+    """'repro ±ci (paper, Δ)'; ⏳ when repro missing; partial macro marked (k/9); ci = 95 % half width."""
     p = _f(paper, j) if paper is not None else None
     if repro is None:
         return f"{WAIT} ({p})" if p is not None else WAIT
-    r = _f(repro, j)
+    r = _f(repro, j) + (f"±{_f(ci, j)}" if ci is not None else "")
     tag = f"<sup>{n}/{n_full}</sup>" if (n is not None and n < n_full) else ""
     if paper is None:
         return f"{r}{tag}"
@@ -292,7 +319,8 @@ def md_table(header, rows):
     return "\n".join(out)
 
 
-NOTE = ("Cell = `reproduced (paper, Δ = repro − paper)`. ⏳ = no result yet. "
+NOTE = ("Cell = `reproduced ±95% CI (paper, Δ = repro − paper)`. CI = normal approx. over episodes "
+        "(Agresti-Coull binomial for TSR/COR, official per-episode std for RWD; macro = independent robots). ⏳ = no result yet. "
         "<sup>k/9</sup> = macro average over only k of 9 robots. TSR/COR in %, RWD = max reward/episode.")
 
 
@@ -309,7 +337,7 @@ def table1(recs, t5):
             task_vals.append(vals if n == 9 else None)
             task_ns.append(n)
             for j in range(3):
-                row.append(cell(vals[j] if vals else None, paper[j], j, n))
+                row.append(cell(vals[j] if vals else None, paper[j], j, n, ci=vals[j + 3] if vals else None))
         for j in range(3):
             pav = [t5[t][meth]["Avg"][j] for t in TASKS]
             pav = None if any(x is None for x in pav) else sum(pav) / 3
@@ -317,7 +345,9 @@ def table1(recs, t5):
                 rav = sum(v[j] for v in task_vals) / 3 if all(v[j] is not None for v in task_vals) else None
             else:
                 rav = None
-            row.append(cell(rav, pav, j))
+            hws = [v[j + 3] for v in task_vals] if rav is not None else []
+            rci = (math.sqrt(sum(h ** 2 for h in hws)) / 3) if hws and all(h is not None for h in hws) else None
+            row.append(cell(rav, pav, j, ci=rci))
         rows.append(row)
     return ("## Table 1 — main benchmark (9-robot average per task)\n\n"
             "Average column needs all 3 tasks × 9 robots.\n\n" + md_table(header, rows))
@@ -331,7 +361,7 @@ def fig4(recs, t5):
         row = [METHOD_LABEL[meth]]
         for j in (0, 2):
             for rn in FIG4_ROBOTS:
-                row.append(cell(pr.get(rn, [None] * 3)[j], t5["PlaceToast"][meth][rn][j], j))
+                _x = pr.get(rn, [None] * 6); row.append(cell(_x[j], t5["PlaceToast"][meth][rn][j], j, ci=ci95(_x[j + 3]) if len(_x) > j + 3 else None))
         rows.append(row)
     return "## Fig. 4 — PlaceToast per embodiment (paper values from Table 5)\n\n" + md_table(header, rows)
 
@@ -348,9 +378,9 @@ def table5(recs, t5):
                 pr = select(recs, t, meth, main_only=True)
                 row = [METHOD_LABEL[meth]]
                 for rn in ROBOT_NAMES:
-                    row.append(cell(pr.get(rn, [None] * 3)[j], t5[t][meth][rn][j], j))
+                    _x = pr.get(rn, [None] * 6); row.append(cell(_x[j], t5[t][meth][rn][j], j, ci=ci95(_x[j + 3]) if len(_x) > j + 3 else None))
                 vals, n = macro(pr)
-                row.append(cell(vals[j] if vals else None, t5[t][meth]["Avg"][j], j, n))
+                row.append(cell(vals[j] if vals else None, t5[t][meth]["Avg"][j], j, n, ci=vals[j + 3] if vals else None))
                 rows.append(row)
             parts.append(f"### {t} — {mname}\n\n" + md_table(header, rows))
     return "\n\n".join(parts)
@@ -410,7 +440,7 @@ def table6(recs, pab):
             vals, n = macro(pr)
             paper = pab["table6_repeated_embodisteer"][t][k]
             rows.append([t if k == 0 else "", f"Run {k + 1} (eval-{s})"] +
-                        [cell(vals[j] if vals else None, paper[j], j, n) for j in range(3)])
+                        [cell(vals[j] if vals else None, paper[j], j, n, ci=vals[j + 3] if vals else None) for j in range(3)])
     return "## Table 6 — repeated EmbodiSteer evaluations (9-robot average)\n\n" + md_table(header, rows)
 
 
@@ -423,7 +453,7 @@ def _sweep(recs, title, key, levels, paper_fn, note="", tasks=TASKS, method="Emb
             vals, n = macro(pr)
             paper = paper_fn(t, lv)
             rows.append([t if i == 0 else "", lv] +
-                        [cell(vals[j] if vals else None, paper[j] if paper else None, j, n) for j in range(3)])
+                        [cell(vals[j] if vals else None, paper[j] if paper else None, j, n, ci=vals[j + 3] if vals else None) for j in range(3)])
     return f"## {title}\n\n{note}\n\n" + md_table(header, rows)
 
 
@@ -460,7 +490,7 @@ def fig6(recs):
             for j in (0, 2):
                 for meth in FIG6_METHODS:
                     vals, n = macro(select(recs, "MakeCoffee", meth, want={key: lv}))
-                    row.append(cell(vals[j] if vals else None, None, j, n))
+                    row.append(cell(vals[j] if vals else None, None, j, n, ci=vals[j + 3] if vals else None))
             rows.append(row)
         parts.append(f"### MakeCoffee — {title}\n\n" + md_table(header, rows))
     return ("## Fig. 6 — demonstration coverage on MakeCoffee\n\n"
@@ -482,7 +512,7 @@ def table9(recs, pab):
         vals, n = macro(pr)
         p = paper("MakeCoffee", lv)
         rows.append(["No perturbation" if lv == "0" else lv] +
-                    [cell(vals[j] if vals else None, p[j], j, n) for j in range(3)])
+                    [cell(vals[j] if vals else None, p[j], j, n, ci=vals[j + 3] if vals else None) for j in range(3)])
     return ("## Table 9 — obstacle-estimation noise on MakeCoffee (rotation std 3°)\n\n"
             "Noise rows need metrics.json evaluation.obstacle_observation_noise set; path key noise_mm=<5|10>.\n\n"
             + md_table(header, rows))
