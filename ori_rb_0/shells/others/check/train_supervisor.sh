@@ -11,6 +11,11 @@ while :; do
     ls ckpt/trained_ckpt/embodisteer/$t/n_demo-200*/seed-42/.train_done >/dev/null 2>&1 && continue
     alive=1
     pid=$(grep "cartesian_policy_learns_each_task\.$t\.log" workdir/run.pid | tail -1 | awk '{print $1}')
+    log="workdir/online/exp_main/embodisteer_sim/_logs/cartesian_policy_learns_each_task.$t.log"
+    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null && [[ -f "$log" ]] && (( $(date +%s) - $(stat -c %Y "$log") > ${HANG_SEC:-2700} )); then
+      echo "$(date '+%F %T') $t log silent > ${HANG_SEC:-2700}s (hung collector?) -> kill pgid $pid"
+      kill -TERM -"$pid" 2>/dev/null; sleep 10
+    fi
     if [[ -z "$pid" ]] || ! kill -0 "$pid" 2>/dev/null; then
       n=${tries[$t]:-0}; (( n >= 5 )) && continue
       tries[$t]=$((n+1))
