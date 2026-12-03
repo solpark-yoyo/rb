@@ -1,7 +1,8 @@
 # env — 실행 image rb-embodisteer:h100 (EmbodiSteer 재현)
 
 자리: code ROOT 옆 `rb/env/` (vd_jepa/env 와 같은 틀). 아래 `bash env/…` 는 `rb/` 에서 (ROOT 에서는 `bash ../env/…`); script 가 code ROOT (`ori_rb_0`) 를 스스로 찾음 (ROOT= 로 덮어씀).
-아직 build 하지 않음 (2026-12-03, 이 서버는 docker 권한 없음). build 서버 = geonsoo (RTX 4090, 바깥망), 대상 = H100·A100 (폐쇄망).
+build 완료 (2026-12-03, geonsoo RTX 4090): image ID `sha256:3e7c8aaa…6541`, base ID `sha256:6247c6ff…b5e9`, ddiff tar `ddiff/rb-embodisteer-h100.ddiff.tar.gz` 1,092,647,010 B (sha256 `8e4e5c1e…5b254`). 대상 = H100·A100 (폐쇄망). aigpu07102 는 docker 권한 없음.
+GPU 점검 주의: geonsoo host driver 535 (CUDA 12.2) 에서는 image 의 cu126 torch 가 GPU 를 못 봄 (Error 804; GeForce 는 forward compatibility 미지원). 그래서 `image_smoke.sh` 의 GPU 부분 (cuRobo FK, Vulkan render) 은 H100·A100 에 load 한 뒤 돌린다. CPU 부분은 geonsoo 에서 통과, cuobjdump 로 cuRobo .so 에 sm_80/sm_89/sm_90 SASS + sm_90 PTX 확인.
 
 | 항목 | 값 |
 |---|---|

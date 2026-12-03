@@ -9,6 +9,10 @@
  "forks": "/opt/embodisteer/third_party/{maniskill@856cebe6,curobo@dc5840e7} (editable; cuRobo TORCH_CUDA_ARCH_LIST=8.0;8.9;9.0+PTX)",
  "ref": "vd_jepa/env",
  "ddiff_tar": "rb-embodisteer-h100.ddiff.tar.gz",
- "ddiff_tar_bytes": 0,
- "note": "ddiff_tar_bytes 는 build.sh 가 실제 크기로 채움 (아직 build 안 함, 2026-12-03). 예상 tar 1.2-2 GB (layer 압축 전 ~3.5 GB; README)"
+ "ddiff_tar_bytes": 1092647010,
+ "note": "built 2026-12-03 on geonsoo. GPU smoke (cuRobo FK, Vulkan render) must run on H100/A100: geonsoo host driver 535 (CUDA 12.2) cannot run cu126 torch (Error 804). CPU smoke passed; cuRobo .so have sm_80/89/90 SASS + sm_90 PTX (cuobjdump).",
+ "ddiff_tar_sha256": "8e4e5c1e6ea225198498d26dbd3952412f2e577b96ef24cb7fc02fbe17d5b254",
+ "image_id": "sha256:3e7c8aaafdf2d4dcc068fcb20b36cd6ebd70b5922baead257f277035bd8b6541",
+ "base_id": "sha256:6247c6ffc1b41065aa8704271910fa7626179575d364c74da8d3cdc60ad7b5e9",
+ "built": "2026-12-03 on geonsoo (RTX 4090)"
 }
