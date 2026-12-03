@@ -1,0 +1,185 @@
+"""Derive EmbodiSteer workflow YAMLs from the official ones (never edits the official files).
+
+All paths written into the generated YAML are absolute, because run_sim_workflow.py
+resolves relative paths against the official repo dir (ROOT_DIR), not the cwd.
+
+  python -m utils_local.embodisteer_repro.workflow_yaml train --task place_toast --out X.yaml \
+      --maniskill-root D/collect_root --data-root D --train-output C --n-demo 200 --seed 42 \
+      --num-procs 32 --epochs 120 [--collect-robots official|floating|<uid> ...] [--override k=v ...]
+  python -m utils_local.embodisteer_repro.workflow_yaml eval --task place_toast --out Y.yaml \
+      --method embodisteer --obstacle true --n-eps 100 --num-env 10
+  python -m utils_local.embodisteer_repro.workflow_yaml collect-robots --task place_toast --collect-robots floating
+      -> prints "<tag>\t<uid uid ...>" (tag empty when the list equals the official one)
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import os
+import sys
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+ES_REPO = ROOT / "baselines" / "EmbodiSteer"
+TASKS = ("place_toast", "turn_faucet", "make_iced_coffee")
+FLOATING = "floating_robotiq_2f_85_gripper_wristcam"
+SHORT = {  # multi_robot_data_collection.ROBOT_TASKS
+    "panda_robotiq_wristcam": "panda",
+    "xarm6_robotiq_wristcam": "xarm6",
+    "xarm7_robotiq_wristcam": "xarm7",
+    "ur5_robotiq_wristcam": "ur5",
+    FLOATING: "floating",
+}
+# our method key -> official policy profile file name (task-specific copy preferred when it exists)
+METHODS = {
+    "ee": "ee.yaml",
+    "batch_sampling": "batch_sampling.yaml",
+    "post_hoc_cbf": "post_hoc_cbf.yaml",
+    "joint_no_guidance": "joint_no_guidance.yaml",
+    "joint_gd": "joint_gd.yaml",
+    "embodisteer": "embodisteer.yaml",
+    "ee_gd": "ee_gd.yaml",
+    "jm2d": "jm2d.yaml",
+}
+
+
+def official(task: str, kind: str) -> dict:
+    path = ES_REPO / "configs" / "workflows" / task / f"{kind}.yaml"
+    with path.open() as f:
+        return yaml.safe_load(f)
+
+
+def policy_path(task: str, method: str) -> str:
+    name = METHODS[method]
+    specific = ES_REPO / "configs" / "policy" / task / name
+    return str(specific if specific.is_file() else ES_REPO / "configs" / "policy" / name)
+
+
+def resolve_collect_robots(task: str, spec: list[str]) -> tuple[str, list[str]]:
+    base = list(official(task, "full_pipeline")["collection"]["robot_uids"])
+    if not spec or spec == ["official"]:
+        robots = base
+    elif spec == ["floating"]:
+        robots = [FLOATING]
+    else:
+        robots = spec
+    for r in robots:
+        if r not in SHORT:
+            raise SystemExit(f"collect robot {r} not supported by multi_robot_data_collection.py ({sorted(SHORT)})")
+    tag = "" if robots == base else "robots-" + "+".join(SHORT[r] for r in robots)
+    return tag, robots
+
+
+def _value(text: str):
+    return yaml.safe_load(text)
+
+
+def write(doc: dict, out: str, header: str) -> None:
+    out_p = Path(out)
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    body = yaml.safe_dump(doc, sort_keys=False)
+    tmp = out_p.with_name(f".{out_p.name}.tmp")
+    tmp.write_text(header + body)
+    if out_p.is_file() and out_p.read_text() == tmp.read_text():
+        tmp.unlink()
+    else:
+        tmp.replace(out_p)
+    print(out_p)
+
+
+def cmd_train(a) -> None:
+    doc = copy.deepcopy(official(a.task, "full_pipeline"))
+    _, robots = resolve_collect_robots(a.task, a.collect_robots)
+    if a.n_demo % len(robots):
+        raise SystemExit(f"N_DEMO={a.n_demo} must be a multiple of the {len(robots)} collection robots {robots}")
+    env_id = doc["task"]["env_id"]
+    stem = env_id.removesuffix("-v1")
+    doc["paths"] = {
+        "maniskill_root": str(Path(a.maniskill_root).resolve()),
+        "data_root": str(Path(a.data_root).resolve()),
+        "h5_filename": f"merged_data_{a.task}_{a.n_demo}.h5",
+        "dataset_filename": f"ManiSkill_{stem}_{a.n_demo}.zarr.zip",
+        "train_output_dir": str(Path(a.train_output).resolve()),
+    }
+    col = doc["collection"]
+    col["robot_uids"] = robots
+    col["total_trajectories"] = a.n_demo
+    col["num_procs"] = a.num_procs
+    tr = doc["training"]
+    tr["config_dir"] = str(ES_REPO / tr["config_dir"])
+    ov = dict(tr["overrides"])
+    ov["training.num_epochs"] = a.epochs
+    ov["training.resume"] = False  # DP resume re-runs num_epochs from 0 -> body restarts instead
+    ov["training.seed"] = a.seed
+    for kv in a.override or []:
+        k, _, v = kv.partition("=")
+        ov[k] = _value(v)
+    tr["overrides"] = ov
+    ev = doc["evaluation"]
+    ev["profiles"] = {k: (str(ES_REPO / v) if isinstance(v, str) else v) for k, v in ev["profiles"].items()}
+    ev["output_dir"] = str(Path(a.eval_output).resolve()) if a.eval_output else str(Path(a.train_output).resolve() / "evaluations")
+    ev["run_id"] = "from-train-pipeline"
+    header = (f"# GENERATED by utils_local/embodisteer_repro/workflow_yaml.py from\n"
+              f"#   baselines/EmbodiSteer/configs/workflows/{a.task}/full_pipeline.yaml (do not hand-edit; rerun the shell)\n"
+              f"# n_demo={a.n_demo} seed={a.seed} epochs={a.epochs} num_procs={a.num_procs} robots={robots}\n")
+    write(doc, a.out, header)
+
+
+def cmd_eval(a) -> None:
+    doc = copy.deepcopy(official(a.task, "evaluation_all_methods"))
+    ev = doc["evaluation"]
+    ev.pop("checkpoint", None)  # always passed with --checkpoint
+    ev.pop("output_dir", None)  # passed with --output-dir
+    ev["run_id"] = "unset"  # passed with --run-id
+    ev["profiles"] = {m: policy_path(a.task, m) for m in a.method}
+    ev["obstacle"] = a.obstacle == "true"
+    ev["num_eval_episodes"] = a.n_eps
+    ev["num_env"] = a.num_env
+    if a.n_eps % a.num_env:
+        raise SystemExit(f"N_EPS={a.n_eps} must be divisible by NUM_ENV={a.num_env}")
+    header = (f"# GENERATED by utils_local/embodisteer_repro/workflow_yaml.py from\n"
+              f"#   baselines/EmbodiSteer/configs/workflows/{a.task}/evaluation_all_methods.yaml (do not hand-edit)\n"
+              f"# checkpoint / output_dir / run_id / robots are given on the run_sim_workflow.py command line.\n")
+    write(doc, a.out, header)
+
+
+def main(argv=None) -> None:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    t = sub.add_parser("train")
+    t.add_argument("--task", choices=TASKS, required=True)
+    t.add_argument("--out", required=True)
+    t.add_argument("--maniskill-root", required=True)
+    t.add_argument("--data-root", required=True)
+    t.add_argument("--train-output", required=True)
+    t.add_argument("--eval-output", default=None)
+    t.add_argument("--n-demo", type=int, default=200)
+    t.add_argument("--seed", type=int, default=42)
+    t.add_argument("--epochs", type=int, default=120)
+    t.add_argument("--num-procs", type=int, default=10)
+    t.add_argument("--collect-robots", nargs="*", default=["official"])
+    t.add_argument("--override", nargs="*", help="extra hydra overrides key=value")
+    e = sub.add_parser("eval")
+    e.add_argument("--task", choices=TASKS, required=True)
+    e.add_argument("--out", required=True)
+    e.add_argument("--method", nargs="+", choices=sorted(METHODS), required=True)
+    e.add_argument("--obstacle", choices=("true", "false"), required=True)
+    e.add_argument("--n-eps", type=int, default=100)
+    e.add_argument("--num-env", type=int, default=10)
+    c = sub.add_parser("collect-robots")
+    c.add_argument("--task", choices=TASKS, required=True)
+    c.add_argument("--collect-robots", nargs="*", default=["official"])
+    a = p.parse_args(argv)
+    if a.cmd == "train":
+        cmd_train(a)
+    elif a.cmd == "eval":
+        cmd_eval(a)
+    else:
+        tag, robots = resolve_collect_robots(a.task, a.collect_robots)
+        print(f"{tag}\t{' '.join(robots)}")
+
+
+if __name__ == "__main__":
+    main()

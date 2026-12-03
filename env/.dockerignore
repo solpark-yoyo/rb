@@ -1,0 +1,5 @@
+# build context = env/ : only Dockerfile, requirements.txt, constraints-sim.txt, _context/ are needed
+ddiff/
+*.tar.gz
+*.sha256
+README.md

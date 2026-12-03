@@ -1,0 +1,18 @@
+# rb: code only (user rule 2026-12-03). Data, weights, results, envs stay on each server.
+/envs/
+/cache/
+/env_logs/
+/env/_context/
+/env/ddiff/
+/env/build_*.log
+ori_rb_0/baselines/EmbodiSteer/
+ori_rb_0/datasets/
+ori_rb_0/ckpt/
+ori_rb_0/workdir/
+ori_rb_0/examples/workflows/
+ori_rb_0/examples/policy/
+ori_rb_0/research_log/embodisteer/paper/*.pdf
+__pycache__/
+*.pyc
+*.egg-info/
+.nfs*

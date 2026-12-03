@@ -1,0 +1,1761 @@
+                                                EmbodiSteer: Steering Embodiment-Agnostic
+                                              Visuomotor Policies with Joint-Space Guidance for
+                                                  Zero-Shot Cross-Embodiment Deployment
+                                                      Shihefeng Wang∗,1,2,3          Kangchen Lv∗,1,2,3      Mingrui Yu†,1,2,3     Xiang Li†,1,2,3
+                                                  1                          2                                                              3
+                                                      Tsinghua University,       Beijing Key Laboratory of Embodied Intelligence Systems,       BNRist
+                                                                             ∗
+                                                                                 Equal contribution. † Corresponding author.
+                                             Embodiment-Agnostic                                      Embodiment-Aware Cross-Embodiment Deployment
+                                                Data & Policy
+arXiv:2606.12965v2 [cs.RO] 13 Oct 2026
+
+
+
+
+                                                                         Test-Time Steering
+
+
+
+
+                                                                       Embodiment-Awareness
+                                              Body-Free UMI Demos
+
+                                                                    Joint-Space Denoising
+                                             Cartesian Policy
+                                                 𝝅 𝒂 𝒐)
+                                                                       Environment Obstacles
+
+
+
+
+                                         Figure 1: We present E MBODI S TEER, an inference-time steering framework for embodiment-
+                                         aware deployment of embodiment-agnostic visuomotor policies. Given a trained Cartesian pol-
+                                         icy (left), EmbodiSteer lifts the sampling process into the target robot’s joint space and incorporates
+                                         robot embodiment and obstacle guidance during denoising (middle), enabling zero-shot whole-body
+                                         collision-aware execution across diverse robots without finetuning (right).
+
+                                                       Abstract: Scalable robot imitation learning relies on large-scale heterogeneous
+                                                       data from diverse robots or body-free data, making Cartesian end-effector actions
+                                                       a key interface for embodiment-agnostic policy learning. However, end-effector-
+                                                       only abstraction leaves Cartesian policies unaware of the deployed robot body,
+                                                       making them brittle under robot-specific constraints such as whole-body collision
+                                                       avoidance. To overcome this limitation, we present E MBODI S TEER, a training-
+                                                       free framework that steers embodiment-agnostic visuomotor policies toward zero-
+                                                       shot, embodiment-aware deployment. E MBODI S TEER keeps policy learning in
+                                                       Cartesian space while efficiently lifting inference-time diffusion sampling into
+                                                       the target robot’s joint space via forward kinematics and Jacobian-based updates.
+                                                       With whole-body collision-aware guidance over joint trajectories after each de-
+                                                       noising step, the arm can be steered away from collisions while preserving learned
+                                                       end-effector behavior. Across 9 simulated robots, E MBODI S TEER reduces colli-
+                                                       sion rate by 46.1 percentage points and increases task success by 28.5 percentage
+                                                       points over Cartesian-only execution; on two physical robots in highly constrained
+                                                       scenarios, the respective improvements are 90.0 and 36.7 percentage points. Our
+                                                       project page is at https://frankwang67.github.io/EmbodiSteer-Page.
+
+                                                       Keywords: Cross-Embodiment Deployment, Whole-Body Collision Avoidance
+
+                                         1      Introduction
+
+                                         Recent progress in robot imitation learning has been driven by large-scale behavior cloning methods,
+                                         from diffusion policies [1, 2] to vision-language-action models [3, 4, 5, 6]. One of the key factors
+
+                                         10th Conference on Robot Learning (CoRL 2026), Austin TX, USA.
+behind this scalability is the use of Cartesian end-effector poses as a unified action representation [7],
+whose dimensionality and semantics are independent of a robot’s degrees of freedom, joint ordering,
+or link geometry. Consequently, demonstrations from heterogeneous robots, simulators, and body-
+free data collection systems such as UMI [8] can be represented in a shared action space, providing
+an embodiment-agnostic foundation for cross-embodiment policy learning.
+However, the embodiment-agnostic property of Cartesian policies comes with a deployment-
+time limitation of body unawareness, which becomes problematic when execution must satisfy
+embodiment-specific constraints. For example, the entire arm must avoid collisions in cluttered
+scenes, and predicted end-effector motions may become infeasible near workspace boundaries for
+a specific robot. Training directly in joint space could introduce embodiment awareness, but joint
+actions are morphology-specific and unavailable in UMI-style body-free demonstrations, making
+zero-shot deployment to diverse embodiments difficult without robot-specific finetuning data.
+These observations motivate us to revisit the central challenge of cross-embodiment deployment
+of embodiment-agnostic policies. Existing research on cross-embodiment policy generalization
+largely treats embodiment differences as shifts in action and state distributions, addressing them
+through embodiment-specific action decoders [9, 10, 11], reusable low-level action primitives or
+skills [12, 13, 14], and embodiment-conditioned policy representations [5, 15, 16]. However, these
+works leave execution-time constraints of the target robot body largely unaddressed, so end-effector
+motion may transfer across robots while whole-body collisions still cause failures. In this work,
+we focus on the complementary problem of feasibly and safely executing an embodiment-agnostic
+policy on different robot arms at inference time. We argue that true cross-embodiment deployment is
+more than reproducing end-effector behavior across robots, since the policy output must be realized
+as embodiment-aware joint-space motion that respects the target robot’s whole-body constraints.
+To address this problem, we propose E MBODI S TEER, a training-free inference framework for
+embodiment-aware deployment of learned Cartesian policies. The policy is trained only with the
+end-effector actions, thus preserving its compatibility with embodiment-agnostic demonstrations.
+At inference, E MBODI S TEER lifts Cartesian diffusion sampling process into the target robot’s joint
+space, where embodiment-specific constraints can steer the sampled motion toward collision-free,
+robot-feasible execution. Concretely, E MBODI S TEER maintains a target-robot joint trajectory as the
+sampling state, but queries the frozen denoiser in its original Cartesian action space via forward
+kinematics. Each denoised Cartesian target is tracked in joint space with damped Jacobian updates,
+while CBF-inspired whole-body guidance applies joint corrections that move the robot body away
+from obstacles without largely disrupting the policy-predicted end-effector motion.
+We validate E MBODI S TEER by directly deploying trained Cartesian policies across robot embodi-
+ments in whole-body collision-aware manipulation scenarios, covering 9 simulated and 2 real robot
+embodiments. Compared with Cartesian-only execution, E MBODI S TEER reduces collision rate and
+increases task success by 46.1 and 28.5 percentage points, respectively, in simulation, while con-
+sistently outperforming post-processing variants and cost-gradient-based steering baselines. On two
+physical robots, the respective improvements are 90.0 and 36.7 percentage points in highly con-
+strained manipulation tasks, without robot-specific finetuning.
+Overall, our contributions are summarized as follows:
+1. We propose E MBODI S TEER, a training-free inference framework that lifts inference-time sam-
+pling of embodiment-agnostic Cartesian policies into the target robot’s joint space, enabling zero-
+shot cross-embodiment deployment while retaining the scalability of Cartesian policy learning.
+2. We introduce CBF-inspired whole-body collision-aware guidance for sampled joint trajectories,
+which uses small corrective joint updates to steer the robot body away from obstacles while lever-
+aging a Jacobian-based task-space cost to preserve the learned end-effector behavior.
+3. We design systematic simulation and real-world benchmarks for cross-embodiment deployment,
+demonstrating that E MBODI S TEER achieves zero-shot whole-body collision-aware execution across
+diverse embodiments while outperforming Cartesian-only execution and other steering baselines.
+
+
+                                                    2
+2   Related Work
+
+Cross-Embodiment Policy Learning. Large-scale cross-embodiment pretraining over diverse
+robot data is central to robot generalist policies, and a common strategy is to unify heterogeneous
+data in a shared action space. Cartesian end-effector poses are widely adopted for their embodiment-
+agnostic semantics, and also support body-free data collection systems [8, 17, 18]. Beyond directly
+mixing data from different platforms or aligning coordinate frames for training, prior works have
+explored several forms of embodiment alignment, such as latent action spaces with embodiment-
+specific decoders [9, 10, 19], reusable action primitives or skill abstractions [12, 13, 14], and
+embodiment-conditioned policy representations [20, 21, 15, 5]. More recently, ego-centric ap-
+proaches use human hand motion as a shared intermediate space [22, 23, 24]. These approaches
+address observation, state, and action distribution shifts across embodiments at the policy-learning
+level. Complementing this line of work, XMoP [25] learns a goal-conditioned whole-body motion
+planner from synthetic multi-embodiment planning demonstrations and transfers to unseen robots
+with the same policy weights. Our work instead introduces target-robot whole-body guidance at
+deployment time for an existing embodiment-agnostic Cartesian manipulation policy, without re-
+placing or finetuning it.
+Steering Diffusion Generation with Guidance. Diffusion-based generation in robotics can be
+steered at inference time without modifying pretrained models, through mechanisms such as noise
+biasing [26], post-hoc filtering [27, 28], and guided sampling. While classifier-free guidance [29]
+requires guidance signals during training [30], classifier guidance [31] can leverage inference-time
+gradients without retraining, and has been widely applied to robotic diffusion generation [32, 33, 34,
+35, 36, 37]. For visuomotor policies, DynaGuide [38] uses a learned dynamics model to steer base
+policies toward complex objectives, and ITPS [39] incorporates real-time user interactions through
+test-time guidance. JM2D [40] combines pretrained diffusion planners with model-based constraint
+modules through joint importance sampling, without additional training. Most related to our setting,
+EADP [41] steers embodiment-agnostic policies for embodiment-aware deployment, but focuses on
+low-level controller tracking costs for aerial manipulators. We instead target collision-aware whole-
+body execution for robot arms by lifting Cartesian policies into joint-space sampling and applying
+collision-aware guidance.
+Collision-Aware Visuomotor Policies. Safety-critical robot manipulation in cluttered environments
+requires explicit collision awareness. Learning-based visuomotor policies can incorporate safety
+through post-processing mechanisms, such as control barrier functions [42, 43, 44], model pre-
+dictive filters [45, 46], and risk estimators [47, 28]. For diffusion-based policies, obstacle-related
+costs can further steer the sampling process toward safer trajectories at inference time [48, 49, 50].
+Whole-body collision avoidance has also been studied in learned motion planning: MπNets [51]
+generates robot motion from depth point clouds, while MPD [52] combines learned diffusion tra-
+jectory priors with collision-cost guidance. Recent works address robot-body safety by encoding
+whole-body geometry with point clouds, keypoints, or signed distance fields and learning from
+collision-free demonstrations [53, 54, 55, 56]. These methods learn whole-body motion represen-
+tations or policies from dedicated planning or robot-body demonstrations. In contrast, we use a
+pretrained embodiment-agnostic policy as the base and introduce whole-body collision constraints
+during zero-shot inference.
+
+3   Preliminaries: Cartesian Diffusion Policy
+
+Imitation learning aims to learn a visuomotor policy π from expert demonstrations, which maps
+observations such as images and proprioception to actions. Diffusion Policy [1] formulates action
+generation as a conditional sampling problem with diffusion models. During      √ training,√Gaussian
+noise is added to a clean action sample a0 from the dataset according to At = ᾱt A0 + 1 − ᾱt ϵt
+at diffusion timestep t, where ᾱt denotes noise schedule coefficient and ϵt ∼ N (0, I). The denoising
+model is trained to predict the added noise by minimizing L = MSELoss(ϵt , ϵθ (At , o, t)). At
+inference time, starting from AT ∼ N (0, I), the sample is iteratively denoised by the DDPM reverse
+
+
+                                                  3
+ (a) Joint-Space Denoising                                      Denoising Step × 𝑻                                                                (c) Cross-Embodiment
+                                                                                                                                                  Deployment
+                                                                                                                                                      Base Policy
+                                                                                            Jacobian-based Update
+
+
+
+
+                      Kinematics
+                       Forward
+                                                                                            Cartesian Denoising Residual
+
+
+
+
+                                                     Diffuser
+                                                                                                  ξ𝒕 = 𝒯𝒑𝒐𝒔𝒆 (𝑨&𝟏
+                                                                                                               𝒕 𝑨𝒕&𝟏 )
+                                                                                            Joint-Space Update
+      Joint-Space                  Cartesian-Space                  Cartesian-Space               ∆𝑸𝒕&𝟏 = 𝑱( (𝑸𝒕&𝟏 ) ξ𝒕        Joint-Space
+    Noisy Sample 𝑸𝒕                Noisy Sample 𝑨𝒕                Denoised Sample 𝑨𝒕"𝟏                                     Denoised Sample 𝑸𝒕"𝟏
+                                                                                                                                                      Ours
+
+    (b) Whole-Body Collision-Aware Guidance
+
+                                                                     Control Barrier Function (CBF)-Inspired Guidance
+                                                                       QP Linearization
+                                                                                                   𝐝𝐢𝐟𝐟
+          Obstacle                                                                 𝐦𝐢𝐧 𝚫𝒒𝒕&𝟏,𝒊 𝑯𝓔 𝒒𝒕&𝟏,𝒊 𝚫𝒒𝒕&𝟏,𝒊
+                                                                                  𝚫𝒒𝒕"𝟏,𝒊
+                                                                         𝐬. 𝐭. 𝛁𝒒 𝒉 𝒒𝐝𝐢𝐟𝐟                          𝐝𝐢𝐟𝐟
+                                                                                     𝒕&𝟏,𝒊 𝚫𝒒𝒕&𝟏,𝒊 ≥ 𝜸𝒕 𝒅𝒔𝒂𝒇𝒆 − 𝒉(𝒒𝒕&𝟏,𝒊 )
+      Environment SDF                  Whole-Body SDF
+
+
+
+Figure 2: Overview of E MBODI S TEER. (a) A trained Cartesian policy is lifted into the target-robot
+joint space for inference-time sampling. (b) CBF-inspired guidance steers sampled joint trajectories
+away from whole-body collisions while preserving end-effector behavior. (c) Visualization of real-
+world deployment across diverse robot embodiments on constrained manipulation tasks.
+
+update as                                                                             
+                                       1                        1 − αt
+                               At−1 = √                   At − √         ϵθ (At , o, t) + σt z,                                   z ∼ N (0, I).                     (1)
+                                        αt                       1 − ᾱt
+We use Cartesian end-effector poses as the action space for embodiment-agnostic policies, which
+predict an action chunk A = [a1 , . . . , aH ] over horizon H. Here, each action ai = [δpi , ri ] ∈ R9
+is represented relative to the chunk-start end-effector pose, where δpi ∈ R3 and ri ∈ R6 denote the
+relative translation and 6D rotation representation [57], respectively. Notably, the gripper command
+is also included in the action but will be omitted for writing brevity in the following sections.
+
+4      Method
+
+As shown in Fig. 2, the Cartesian end-effector policy is trained on embodiment-agnostic demon-
+strations and maintained frozen during cross-embodiment inference-time steering. In this section,
+we first detail our problem formulation of whole-body collision-aware deployment, followed by our
+proposed joint-space denoising and CBF-inspired whole-body collision-aware guidance mechanism.
+
+4.1      Problem Formulation
+
+We consider deploying a frozen embodiment-agnostic Cartesian diffusion policy π on a target robot
+embodiment E with obstacle information O. The policy generates an end-effector action chunk A =
+[a1 , . . . , aH ] in Cartesian space, but has no access to the robot’s joint configuration and whole-body
+collision state during sampling. Therefore, the target-robot joint trajectory Q = [q1 , . . . , qH ], where
+qi ∈ RD for robot with D controllable arm joints, is required for reasoning about embodiment-
+specific constraints. The desired whole-body safety condition is
+                                          h(qi ) = SDF(E(qi ), O) ≥ dsafe ,                                      ∀ i = 1, . . . , H,                                (2)
+where positive signed distance indicates clearance, negative values indicate penetration, and dsafe >
+0 is the clearance margin.
+
+4.2      Joint-Space Denoising with Pretrained Cartesian Diffusion Policy
+
+A straightforward way to lift Cartesian denoising into joint space is to solve inverse kinematics under
+the target robot E after each denoising step, i.e., qt,i = IKE (at,i ) [37]. However, repeatedly solving
+IK inside the denoising loop is costly and hinders real-time deployment. Instead, we treat the Carte-
+sian denoising update as a local task-space residual and map it to joint space using the target robot’s
+Jacobian JE (q) ∈ R6×D . Since adjacent denoising steps typically induce small Cartesian changes,
+
+
+                                                                                            4
+   Algorithm 1: E MBODI S TEER: Joint-Space Inference with Whole-Body Collision Guidance
+   Input: Observation o, obstacles O, embodiment E
+   Output: Joint action chunk Q0
+ 1 Sample Cartesian noise aT,i and initialize QT = [qT,1 , . . . , qT,H ] using (3);
+ 2 for t = T, . . . , 1 do
+       // Joint Space Denoising
+ 3     Map Qt to Cartesian action At using FKE ;                             // Kinematic mapping
+ 4     At−1 ← DiffusionStep(ϵθ(At , t, o), t, At );                 // Frozen Cartesian policy
+ 5     [ξt,i ] ← Tpose A−1 t At−1 ;                            // Cartesian denoising residual
+ 6     Update joint space sample Qdifft−1 using   (4);              // Jacobian residual update
+       // Whole-Body Collision-Aware Guidance
+ 7     Solve (6) in batch to get solution ∆Qcbf t−1 ;                                 // Solve QP
+ 8     Apply the solution ∆Qcbft−1  to Q diff
+                                         t−1  using   (7) to get Qt−1 ;     // Apply the guidance
+ 9 end
+10 return Q0
+
+
+
+
+  the first-order kinematic relation provides a reliable joint-space update without IK solving at every
+                                                                                                 −1
+  step. Notably, the damped pseudoinverse Jacobian JE+ (q) = JE (q)⊤ JE (q)JE (q)⊤ + λpinv I         is
+  used here to improve numerical stability and prevent large joint motions near singularities, where
+  λpinv is the damping factor.
+  Denoising Initialization. We initialize joint-space sampling by drawing Cartesian Gaussian noise
+  aT,i ∈ R9 and locally mapping it around the chunk-start configuration q start :
+          qT,i = q start + α · clip JE+ (q start ) ξT,i , −∆qmax , ∆qmax , ξT,i = Tpose (aT,i ).
+                                                                        
+                                                                                                 (3)
+  Here, Tpose converts the Cartesian noise into a 6D pose twist relative to the chunk-start end-effector
+  pose, ∆qmax bounds the per-joint perturbation, and α is a global scaling factor. This local kinematic
+  mapping keeps joint-space samples consistent with the Cartesian diffusion initialization.
+
+  Joint-Space Denoising Update. At denoising step t, E MBODI S TEER maintains a noisy joint ac-
+  tion chunk Qt = [qt,1 , . . . , qt,H ]. We first project Qt through forward kinematics and convert the
+  resulting end-effector poses into the relative Cartesian action chunk At . The frozen Cartesian de-
+  noising network is then queried in its original
+                                                     action space, yielding the Cartesian denoising target
+  At−1 = DiffusionStep ϵθ (At , t, o), t, At . Each denoising update is converted into a local 6D pose
+  twist ξt,i = Tpose (a−1
+                       t,i at−1,i ), and mapped back to the joint space with the damped Jacobian:
+                             diff
+                                    = qt,i + clip JE+ (qt,i )ξt,i , −∆qmax , ∆qmax .
+                                                                                  
+                            qt−1,i                                                                      (4)
+
+  4.3   CBF-Inspired Whole-Body Collision-Aware Guidance
+
+  Maintaining the denoising state in joint space allows E MBODI S TEER to consider whole-body con-
+  straints during sampling. A direct approach is energy-based guidance with gradients over the
+  joint trajectory[48, 58], which
+                                    penalizes unsafe configurations at each denoising step: qt−1,i =
+   diff                 diff
+  qt−1,i − ρt ∇q Lcoll qt−1,i   , where Lcoll (q) is the cost function punishing whole-body collision, and
+  ρt is the guidance strength. However, because whole-body collision gradients often originate from
+  non-end-effector links such as the elbow or forearm, pushing the robot body away from obstacles
+  can also perturb the end-effector trajectory needed for task completion.
+
+  CBF-Inspired Guidance Formulation. E MBODI S TEER adopts a CBF-inspired collision-aware
+  guidance to encourage whole-body safety while preserving end-effector motion. For clarity, we
+                                                   diff
+  describe the guidance for a single horizon step qt−1,i , and apply the same update independently to
+  all steps in the horizon. We compute a guided joint configuration qt−1,i by solving
+          1              −1              2    1                        2
+                    diff                                          diff
+    min       FK qt−1,i      FK (qt−1,i )   + λcbf qt−1,i − qt−1,i        , s.t. h(qt−1,i ) ≥ dsafe , (5)
+   qt−1,i 2                               W    2
+
+                                                     5
+ Whole-Body Safety-Critical Manipulation Tasks
+          Task1: Place Toast                       Task2: Turn on Faucet                      Task3: Make Coffee
+
+
+
+
+ Embodiment-Agnostic Data                                                  Cross-Embodiment Zero-Shot Deployment
+ Collection and Training
+                                         9 Robot
+                                    Embodiments
+                                     Deployment
+                                                         R1: Panda            R2: UR5       R3: xArm6        R4: xArm7
+
+
+
+
+      Floating Gripper               R5: Gen3 (6DoF)   R6: Gen3 (7DoF)     R7: LBR iiwa 7   R8: Rizon 4      R9: Sawyer
+
+
+Figure 3: We evaluate E MBODI S TEER on three manipulation tasks requiring both task comple-
+tion and whole-body obstacle avoidance. Cartesian policies are trained from obstacle-free floating-
+gripper demonstrations and deployed zero-shot on 9 robot embodiments with test-time obstacles.
+
+
+where W is a diagonal weight matrix, and λcbf balances task-space preservation and joint-space
+regularization. The objective tracks the diffusion update in both task and joint space, while allowing
+the safety constraint to move the robot body away from obstacles when necessary.
+
+QP Linearization for Efficient Update. To obtain a lightweight per-step update, we linearize
+                                                    diff                               diff
+the forward kinematics and safety function at qt−1,i     . Let ∆qt−1,i = qt−1,i − qt−1,i    . Substituting
+       diff
+             −1                        diff
+                                                                            diff
+                                                                                             diff
+                                                                                                   ⊤
+FK qt−1,i         FK (qt−1,i ) ≈ JE qt−1,i ∆qi and h (qt−1,i ) ≈ h qt−1,i + ∇q h qt−1,i                ∆qi
+into (5) yields the single-constraint QP:
+        1 ⊤              diff
+                                                        diff
+                                                              ⊤                             diff
+                                                                                                   
+  min ∆qt−1,i       HE qt−1,i   ∆qt−1,i , s.t. ∇q h qt−1,i       ∆qt−1,i ≥ γt dsafe − h qt−1,i        , (6)
+  ∆qi 2
+
+               diff
+                              diff
+                                    ⊤         diff
+                                                     
+where HE qt−1,i        = JE qt−1,i     W JE qt−1,i     + λcbf I, and γt controls the strength of the con-
+straint. Since the QP has only one linear inequality, it can be solved efficiently in closed form or by
+                                                                  cbf
+a batched small-scale QP solver. Denoting the solution as ∆qt−1,i      , the final guided sample is
+                                         diff           cbf        cbf     cbf
+                               qt−1,i = qt−1,i + clip(∆qt−1,i , −∆qmax , ∆qmax ).                                         (7)
+
+
+5     Results
+5.1   Simulation Results
+
+Experiment Setup. We design three challenging manipulation tasks in ManiSkill [59] to eval-
+uate body-aware cross-embodiment deployment, as shown in Fig. 3. These tasks require both
+accurate end-effector motion and collision avoidance between surrounding obstacles and the full
+robot body. For each task, we collect 200 diverse demonstrations with a floating gripper, recording
+only wrist-view RGB observations, end-effector states, and end-effector actions to keep the pol-
+icy embodiment-agnostic. The trained Cartesian policy is deployed zero-shot on 9 robot arms with
+different morphologies, while sharing the same gripper and wrist-camera mounting.
+Baselines. We consider four baseline groups: 1) Cartesian denoising without guidance (EE) di-
+rectly executes the Cartesian end-effector actions predicted by the learned policy; 2) Joint-space
+denoising without guidance (Joint) lifts Cartesian sampling into the target robot’s joint space with-
+out collision guidance, isolating the effect of joint-space denoising alone; 3) Cartesian denoising
+with post-hoc correction leaves Cartesian sampling unchanged and applies whole-body collision
+avoidance only after trajectory generation, where EE w/ Sampling samples multiple actions and
+
+
+                                                             6
+Table 1: Quantitative results on manipulation tasks with obstacles, averaged over 9 robot embodi-
+ments. TSR is task success rate (%), RWD is maximum reward per episode, and COR is collision
+occurrence rate (%). Best results among obstacle-present methods are shown in bold. Repeated-
+seed aggregate results are reported in Tab. 2.
+                                                            PlaceToast          TurnOnFaucet                                   MakeCoffee                 Average
+ Obstacles Method
+                                                       TSR↑ RWD↑ COR↓           TSR↑ RWD↑ COR↓                                TSR↑ RWD↑ COR↓      TSR↑ RWD↑ COR↓
+
+                                  EE                   96.8 .980       –        83.6 .937                            –        89.7 .932       –   90.0 .950          –
+ w/o Obs.
+                                  Joint                94.4 .965       –        87.9 .957                            –        89.7 .929       –   90.7 .950          –
+                                  EE             43.4 .634 52.6                 41.6 .752 61.8                                22.2 .456 58.3      35.7 .614 57.6
+                                  EE w/ Sampling 47.1 .661 51.3                 43.9 .767 53.2                                24.1 .478 60.0      38.4 .635 54.8
+ w/ Obs.                          EE w/ CBF      65.8 .764 15.3                 56.3 .797 29.9                                48.9 .606 8.6       57.0 .722 17.9
+                                  Joint w/ CG    57.7 .687 0.2                  10.3 .403 59.6                                22.4 .424 40.6      30.1 .505 33.5
+                                  E MBODI S TEER 74.8 .829 4.6                  60.6 .833 27.1                                57.2 .670 2.8       64.2 .777 11.5
+
+
+                                              EE      EE w/ Sampling       EE w/ CBF                            Joint w/ CG     EmbodiSteer
+
+                                                                                                           60
+   Task Success Rate (%)
+
+
+
+
+                           80
+
+
+
+
+                                                                                      Collision Rate (%)
+                           60
+                                                                                                           40
+
+                           40
+                                                                                                           20
+                           20
+
+
+                            0                                                                               0
+                                Panda     xArm6    Gen3-7     iiwa7    Sawyer                                       Panda      xArm6   Gen3-7     iiwa7     Sawyer
+
+
+Figure 4: Per-embodiment comparison on the P LACE T OAST task, where the task success rate (left)
+and collision rate (right) across five representative robot embodiments are reported.
+
+selects the candidate with the largest realized clearance, and EE w/ CBF solves IK followed by a
+one-shot CBF-QP correction; 4) Joint-space denoising with guidance adds collision-aware guid-
+ance during every joint-space denoising step, where Joint w/ CG uses cost-gradient guidance and
+E MBODI S TEER uses our proposed task-aware CBF-QP guidance.
+Results and Analysis. Tab. 1 reports quantitative results averaged over 9 robot embodiments. In
+obstacle-free settings, the Cartesian policy transfers directly across diverse arms with over 90% aver-
+age task success. Joint-space denoising preserves task success and even yields a slight improvement,
+showing that sampling in joint space maintains the learned end-effector behavior. With obstacles,
+however, Cartesian execution drops to 35.7% success and 0.614 reward, with 57.6% collision rate,
+revealing the limitation of end-effector-only deployment under whole-arm collision constraints. Re-
+peating the obstacle-present evaluations with two additional random seeds yields the three-seed
+aggregate mean ± standard deviation in Tab. 2.
+Among obstacle-aware methods, E MBODI S TEER achieves the best overall balance between task
+success and whole-body collision avoidance. Fig. 4 further compares success rate and collision
+rate across different embodiments, showing consistent gains over baselines. EE w/ Sampling only
+modestly improves success by 2.7 percentage points and reduces collision failures by 2.8 percentage
+points, while incurring much higher cost from repeated sampling and collision checking. EE w/ CBF
+provides a stronger post-hoc correction, improving success by over 20 percentage points, but applies
+safety only after denoising and cannot shape the generated trajectory. In contrast, E MBODI S TEER
+injects guidance at every joint-space denoising step, producing safer and more feasible trajectories.
+Joint w/ CG exhibits large task-dependent variation. It performs competitively on P LACE T OAST,
+where coarse end-effector motion is often sufficient, but struggles on T URN O N FAUCET and M AKE -
+C OFFEE, which require precise interactions. Although collision-cost gradients can push the arm
+away from obstacles, they can also significantly distort the end-effector trajectory. This highlights
+the benefit of E MBODI S TEER’s CBF-QP guidance, which moves the robot body while minimizing
+
+
+                                                                                  7
+Table 2: Simulation results with obstacles, averaged over three tasks and nine robot embodiments.
+Entries report aggregate mean ± standard deviation across three evaluation seeds.
+                                        Method               TSR (%) ↑           RWD ↑                                 COR (%) ↓
+                                        EE                   36.0 ± 0.2        .614 ± .004                             56.8 ± 0.9
+                                        EE w/ Sampling       37.7 ± 0.5        .621 ± .012                             53.1 ± 1.3
+                                        EE w/ CBF            57.2 ± 0.6        .726 ± .005                             18.3 ± 0.3
+                                        Joint w/ CG          30.3 ± 0.5        .503 ± .003                             33.5 ± 0.6
+                                        E MBODI S TEER       63.3 ± 1.4       .771 ± .011                              11.7 ± 0.8
+
+
+                                             EE          EE w/ CBF            Joint w/ CG                              EmbodiSteer
+                                         Ablation on Demo Number                         Ablation on Demo Diversity
+                             60%                                              60%
+          Success Rate (%)
+
+
+
+
+                             40%                                              40%
+
+
+                             20%                                              20%
+
+
+                             0%                                                0%
+                                   20           50         100        200           10                            33            67     100
+                                           Number of Demonstrations                                              Diversity Level (%)
+
+Figure 6: Demonstration coverage on M AKE C OFFEE: varying the number of demonstrations (left)
+and motion-planning waypoint randomization relative to the original data-generation setting (right).
+
+
+deviation from the policy-predicted Cartesian motion. Finally, the constraint strength (the scale of
+γ) ablation shows the trade-off between safety and task preservation. With γ = 0, E MBODI S TEER
+reduces to joint-space denoising without collision guidance. Increasing γ initially reduces collisions
+and improves success, but overly large guidance eventually lowers task success by driving samples
+away from the learned policy distribution.
+Alternative Constraint-Integration Baseline. To evalu-            70                                            60
+                                                                                     Task Success Rate
+ate another training-free strategy for combining the frozen
+
+
+
+                                                                                                                                             Collision Occurrence Rate (%)
+                                                                                     Collision Occurrence Rate
+                                                                                         Task Success Rate (%)
+
+
+
+
+Cartesian policy with whole-body constraints, we imple-           60
+                                                                                                                50
+
+ment a JM2D-style baseline [40] that jointly samples tra-
+                                                                                                                40
+jectories and collision corrections through repeated candi-       50
+
+date denoising. Both methods use the same frozen Carte-                                                         30
+sian policy. On P LACE T OAST with Panda, under identical         40
+
+RTX 4090, batch-1, CUDA-synchronized conditions, the                 0.0   0.5         1.0         1.5      2.0
+                                                                                                                20
+
+adaptation requires 8.65 s per chunk with 16 proposals and                     Constraint Strength
+
+16 denoising steps, compared with 0.254 s for E MBODI S-
+TEER . Even reducing JM2D to four steps requires 3.27 s
+                                                               Figure 5: Ablation for the constraint
+                                                               strength on T URN O N FAUCET.
+per chunk. This computational cost limits the practicality
+of the adaptation for closed-loop replanning in our setting, so we report its computational feasibility
+rather than a full task-performance comparison.
+Demonstration Coverage. Collision guidance perturbs the motions proposed by the Cartesian pol-
+icy, so task performance under steering also depends on the behaviors covered by its demonstrations.
+We examine this dependence on M AKE C OFFEE by retraining the Cartesian policy with 20, 50, 100,
+or 200 demonstrations. Separately, we vary trajectory diversity by scaling the waypoint random-
+ization used during motion-planning data generation to 10%, 33%, 67%, or 100% of the original
+setting, keeping 200 demonstrations at each diversity level (Fig. 6). For each training setting, we
+compare unguided execution with the same guidance strategies used in the main benchmark. In-
+creasing either quantity or diversity improves task success, with the broader coverage helping the
+policy complete tasks under guidance-induced motion perturbations. Additional obstacle-related
+evaluations are provided in Appendix C.5.
+
+
+                                                                          8
+                Base Cartesian Policy                          EmbodiSteer (Ours)
+
+    Task1:
+ Make Iced
+  Coffee
+
+
+
+    Task2:
+ Put Flower
+  in Vase
+
+
+
+    Task3:
+    Arrange
+    Banana
+
+
+
+Figure 7: Real-world deployment of an arm-agnostic Cartesian policy on UR5 and Panda. Without
+guidance, the base policy often preserves task intent but collides with obstacles (yellow region),
+whereas E MBODI S TEER steers joint trajectories to avoid arm-body collisions and complete tasks.
+
+
+5.2      Real-World Experiments
+
+Experiment Setup. We further evaluate E MBODI S TEER on two physical embodiments, UR5 and
+Franka Panda, across three tabletop manipulation tasks, as shown in Fig. 7. For each task, we collect
+200 demonstrations without extra obstacles, with the UMI handheld-gripper [8] and train a Cartesian
+diffusion policy without robot-specific demonstrations or finetuning. Obstacles are introduced only
+at deployment time, thus directly evaluating whether E MBODI S TEER can introduce embodiment-
+aware collision avoidance to an embodiment-agnostic policy. E MBODI S TEER also supports real-
+time physical deployment, achieving an inference rate of approximately 9.7 Hz on an RTX 4070 Ti
+SUPER.
+Results. For each robot and task, we conduct 10 no-obstacle trials to evaluate base task competence
+and 10 obstacle trials to evaluate whole-body collision avoidance. The no-obstacle setting confirms
+that trained embodiment-agnostic Cartesian policies transfer to both physical embodiments, achiev-
+ing 49/60 successes. With obstacles, however, the base policy drops to 25/60 successes and collides
+in 58/60 trials, showing that end-effector-only policies lack reliable embodiment-aware execution.
+In contrast, E MBODI S TEER recovers performance to 47/60 successes while reducing collisions to
+4/60. Qualitative comparisons in Fig. 7 further illustrate how E MBODI S TEER improves collision-
+aware deployment while maintaining practical control rates across robots and tasks.
+
+6      Limitations & Conclusion
+
+Limitations. E MBODI S TEER has several limitations. First, our guidance linearizes the whole-
+body constraint into a local QP and applies clipped joint corrections for stable execution; therefore,
+it provides an efficient feasible direction for collision avoidance but does not guarantee globally
+collision-free motion. Second, the guidance is activated only when the robot enters the SDF margin,
+making it a local correction mechanism rather than a global planner that can select the optimal
+collision-free motion modes far in advance. Finally, strong guidance may steer the robot into states
+outside the training distribution of the Cartesian policy, where task execution can fail, suggesting
+that broader and more diverse demonstrations remain important for robust deployment.
+Conclusions. We propose E MBODI S TEER for zero-shot embodiment-aware deployment of Carte-
+sian diffusion policies by lifting inference-time sampling into the target robot’s joint space
+and applying task-preserving whole-body collision guidance. By keeping policy learning in an
+embodiment-agnostic Cartesian action space while enforcing robot-specific constraints only at de-
+ployment time, the method preserves the scalability of Cartesian imitation learning and adds the
+body awareness needed for safe execution. Across simulation and real-world experiments, E M -
+BODI S TEER improves task success and substantially reduces collisions over Cartesian execution
+and post-hoc guidance baselines, demonstrating a practical path toward reusable manipulation poli-
+cies across diverse robot embodiments.
+
+
+                                                  9
+Acknowledgments
+
+We thank Yongpeng Jiang for insightful discussions, Ting-Yu Tsui for assistance with the hardware
+setup, and Chendong Xin for help with the experiments. We also thank the anonymous reviewers
+and the Area Chair for their constructive feedback.
+
+References
+ [1] C. Chi, Z. Xu, S. Feng, E. Cousineau, Y. Du, B. Burchfiel, R. Tedrake, and S. Song. Diffusion
+     policy: Visuomotor policy learning via action diffusion. The International Journal of Robotics
+     Research, 44(10-11):1684–1704, 2025. doi:10.1177/02783649241273668.
+
+ [2] Y. Ze, G. Zhang, K. Zhang, C. Hu, M. Wang, and H. Xu. 3D diffusion policy: Generalizable
+     visuomotor policy learning via simple 3D representations. In Proceedings of Robotics: Science
+     and Systems, 2024. doi:10.15607/RSS.2024.XX.067.
+
+ [3] B. Zitkovich, T. Yu, S. Xu, P. Xu, T. Xiao, F. Xia, J. Wu, P. Wohlhart, S. Welker, A. Wahid,
+     et al. RT-2: Vision-language-action models transfer web knowledge to robotic control. In
+     Conference on Robot Learning, pages 2165–2183. PMLR, 2023.
+
+ [4] M. J. Kim, K. Pertsch, S. Karamcheti, T. Xiao, A. Balakrishna, S. Nair, R. Rafailov, E. P. Foster,
+     P. R. Sanketi, Q. Vuong, T. Kollar, B. Burchfiel, R. Tedrake, D. Sadigh, S. Levine, P. Liang, and
+     C. Finn. OpenVLA: An open-source vision-language-action model. In Proceedings of The 8th
+     Conference on Robot Learning, volume 270 of Proceedings of Machine Learning Research,
+     pages 2679–2713. PMLR, 2025. URL https://proceedings.mlr.press/v270/kim25c.
+     html.
+
+ [5] J. Zheng, J. Li, Z. Wang, D. Liu, X. Kang, Y. Feng, Y. Zheng, J. Zou,
+     Y. Chen, J. Zeng, T. Wang, Y.-Q. Zhang, J. Liu, and X. Zhan.           X-VLA: Soft-
+     prompted transformer as scalable cross-embodiment vision-language-action model. In
+     International Conference on Learning Representations, volume 2026, pages 60580–
+     60606, 2026. URL https://proceedings.iclr.cc/paper_files/paper/2026/hash/
+     630d293833e09e1ecd892a898a20b074-Abstract-Conference.html.
+
+ [6] S. Liu, L. Wu, B. Li, H. Tan, H. Chen, Z. Wang, K. Xu, H. Su, and J. Zhu. RDT-1B: a diffu-
+     sion foundation model for bimanual manipulation. In International Conference on Learning
+     Representations, volume 2025, pages 29982–30009, 2025.
+
+ [7] Y. Wang, S. Zheng, H. Luo, W. Zhang, H. Yuan, C. Xu, H. Xu, Y. Feng, M. Yu, Z. Kang,
+     et al. Rethinking visual-language-action model scaling: Alignment, mixture, and regulariza-
+     tion. arXiv preprint arXiv:2602.09722, 2026.
+
+ [8] C. Chi, Z. Xu, C. Pan, E. Cousineau, B. Burchfiel, S. Feng, R. Tedrake, and S. Song. Universal
+     manipulation interface: In-the-wild robot teaching without in-the-wild robots. In Proceedings
+     of Robotics: Science and Systems, 2024. doi:10.15607/RSS.2024.XX.045.
+
+ [9] E. Bauer, E. Nava, and R. K. Katzschmann. Latent action diffusion for cross-embodiment
+     manipulation. In 2026 IEEE International Conference on Robotics and Automation (ICRA),
+     pages 511–518, 2026. doi:10.1109/icra57385.2026.11696023.
+
+[10] Q. Bu, Y. Yang, J. Cai, S. Gao, G. Ren, M. Yao, P. Luo, and H. Li. Learning to act anywhere
+     with task-centric latent actions. In Proceedings of Robotics: Science and Systems, 2025. doi:
+     10.15607/RSS.2025.XXI.014.
+
+[11] L. Wang, X. Chen, J. Zhao, and K. He. Scaling proprioceptive-visual learning with hetero-
+     geneous pre-trained transformers. In Advances in Neural Information Processing Systems,
+     volume 37, pages 124420–124450. Curran Associates, Inc., 2024. doi:10.52202/079017-3952.
+
+
+                                                  10
+[12] M. Xu, Z. Xu, C. Chi, M. Veloso, and S. Song. Xskill: Cross embodiment skill discovery. In
+     Conference on robot learning, pages 3536–3555. PMLR, 2023.
+
+[13] L. Zha, A. J. Hancock, M. Zhang, T. Yin, Y. Huang, D. Shah, A. Z. Ren, and A. Majumdar.
+     LAP: Language-action pre-training enables zero-shot cross-embodiment transfer. In Proceed-
+     ings of Robotics: Science and Systems, 2026. doi:10.15607/RSS.2026.XXII.203.
+
+[14] J. Zheng, J. Li, D. Liu, Y. Zheng, Z. Wang, Z. Ou, Y. Liu, J. Liu, Y.-Q. Zhang, and X. Zhan.
+     Universal actions for enhanced embodied foundation models. In 2025 IEEE/CVF Conference
+     on Computer Vision and Pattern Recognition (CVPR), pages 22508–22519, 2025. doi:10.1109/
+     cvpr52734.2025.02096.
+
+[15] A. Patel and S. Song. GET-Zero: Graph embodiment transformer for zero-shot embodiment
+     generalization. In 2025 IEEE International Conference on Robotics and Automation (ICRA),
+     pages 14262–14269. IEEE, 2025.
+
+[16] A. Gupta, L. Fan, S. Ganguli, and L. Fei-Fei. MetaMorph: Learning universal controllers
+     with transformers. In International Conference on Learning Representations, 2022. URL
+     https://metamorph-iclr.github.io/site/.
+
+[17] M. Xu, H. Zhang, Y. Hou, Z. Xu, L. Fan, M. Veloso, and S. Song. DexUMI: Using human
+     hand as the universal manipulation interface for dexterous manipulation. In Proceedings of
+     The 9th Conference on Robot Learning, volume 305 of Proceedings of Machine Learning
+     Research, pages 437–459. PMLR, 2025. URL https://proceedings.mlr.press/v305/
+     xu25b.html.
+
+[18] H. Ha, Y. Gao, Z. Fu, J. Tan, and S. Song. UMI-on-Legs: Making manipulation policies mobile
+     with manipulation-centric whole-body controllers. In Proceedings of The 8th Conference on
+     Robot Learning, volume 270 of Proceedings of Machine Learning Research, pages 5254–5270.
+     PMLR, 2025. URL https://proceedings.mlr.press/v270/ha25a.html.
+
+[19] J. Bjorck, F. Castañeda, N. Cherniadev, X. Da, R. Ding, L. Fan, Y. Fang, D. Fox, F. Hu,
+     S. Huang, et al. GR00T N1: An open foundation model for generalist humanoid robots. arXiv
+     preprint arXiv:2503.14734, 2025.
+
+[20] C. Sferrazza, D.-M. Huang, F. Liu, J. Lee, and P. Abbeel. Body transformer: Leveraging robot
+     embodiment for policy learning. In Proceedings of The 8th Conference on Robot Learning,
+     volume 270 of Proceedings of Machine Learning Research, pages 3407–3424. PMLR, 2025.
+     URL https://proceedings.mlr.press/v270/sferrazza25a.html.
+
+[21] N. Bohlinger, G. Czechmanowski, M. P. Krupka, P. Kicki, K. Walas, J. Peters, and D. Tateo.
+     One policy to run them all: an end-to-end learning approach to multi-embodiment loco-
+     motion. In Proceedings of The 8th Conference on Robot Learning, volume 270 of Pro-
+     ceedings of Machine Learning Research, pages 3356–3378. PMLR, 2025. URL https:
+     //proceedings.mlr.press/v270/bohlinger25a.html.
+
+[22] H. Luo, W. Zhang, Y. Feng, S. Zheng, H. Xu, C. Xu, Z. Xi, Y. Fu, and Z. Lu. Being-H0.7: A
+     latent world-action model from egocentric videos. arXiv preprint arXiv:2605.00078, 2026.
+
+[23] R. Yang, Q. Yu, Y. Wu, R. Yan, B. Li, A.-C. Cheng, X. Zou, Y. Fang, X. Cheng, R.-Z. Qiu,
+     et al. EgoVLA: Learning vision-language-action models from egocentric human videos. arXiv
+     preprint arXiv:2507.12440, 2025.
+
+[24] R. Zheng, D. Niu, Y. Xie, J. Wang, M. Xu, Y. Jiang, F. Castañeda, F. Hu, Y. L. Tan, L. Fu, et al.
+     EgoScale: Scaling dexterous manipulation with diverse egocentric human data. arXiv preprint
+     arXiv:2602.16710, 2026.
+
+
+                                                  11
+[25] P. K. Rath and N. Gopalan. XMoP: Whole-body control policy for zero-shot cross-embodiment
+     neural motion planning. In 2025 IEEE International Conference on Robotics and Automation
+     (ICRA), pages 8299–8306, 2025. doi:10.1109/icra55743.2025.11127979.
+
+[26] A. Wagenmaker, Y. Zhang, M. Nakamoto, S. Park, W. Yagoub, A. Nagabandi, A. Gupta,
+     and S. Levine. Steering your diffusion policy with latent space reinforcement learning. In
+     Proceedings of The 9th Conference on Robot Learning, volume 305 of Proceedings of Ma-
+     chine Learning Research, pages 258–282. PMLR, 2025. URL https://proceedings.mlr.
+     press/v305/wagenmaker25a.html.
+
+[27] Y. Liu, J. Hamid, A. Xie, Y. Lee, M. Du, and C. Finn. Bidirectional decoding: Improving
+     action chunking via guided test-time sampling. In International Conference on Learning Rep-
+     resentations, volume 2025, pages 4594–4627, 2025.
+
+[28] R. Römer, J. Balletshofer, J. Thumm, M. Pavone, A. P. Schoellig, and M. Althoff. From
+     demonstrations to safe deployment: Path-consistent safety filtering for diffusion policies. In
+     2026 IEEE International Conference on Robotics and Automation (ICRA), pages 1513–1520,
+     2026. doi:10.1109/icra57385.2026.11695773.
+
+[29] J. Ho and T. Salimans. Classifier-free diffusion guidance. arXiv preprint arXiv:2207.12598,
+     2022.
+
+[30] M. Reuss, M. Li, X. Jia, and R. Lioutikov. Goal-conditioned imitation learning using score-
+     based diffusion policies. In Proceedings of Robotics: Science and Systems, 2023. doi:10.
+     15607/RSS.2023.XIX.028.
+
+[31] P. Dhariwal and A. Nichol. Diffusion models beat GANs on image synthesis. In Ad-
+     vances in Neural Information Processing Systems, volume 34, pages 8780–8794. Curran
+     Associates, Inc., 2021. URL https://proceedings.neurips.cc/paper/2021/hash/
+     49ad23d1ec9fa4bd8d77d02681df5cfa-Abstract.html.
+
+[32] K. M. Lee, S. Ye, Q. Xiao, Z. Wu, Z. Zaidi, D. B. D’Ambrosio, P. R. Sanketi, and M. C.
+     Gombolay. Learning diverse robot striking motions with diffusion models and kinematically
+     constrained gradient guidance. In 2025 IEEE International Conference on Robotics and Au-
+     tomation (ICRA), pages 12017–12024, 2025. doi:10.1109/icra55743.2025.11127310.
+
+[33] W. Xiao, J. T.-H. Wang, C. Gan, R. Hasani, M. Lechner, and D. Rus.    SafeD-
+     iffuser:  Safe planning with diffusion probabilistic models. In International
+     Conference on Learning Representations, volume 2025, pages 100391–100412,
+     2025.      URL https://proceedings.iclr.cc/paper_files/paper/2025/hash/
+     f95606d8e870020085990d9650b4f2a1-Abstract-Conference.html.
+
+[34] J. Zhang, L. Zhao, A. Papachristodoulou, and J. Umenberger. Constrained diffusers for safe
+     planning and control. In Advances in Neural Information Processing Systems, volume 38,
+     pages 34965–34998. Curran Associates, Inc., 2025. doi:10.52202/085713-1174.
+
+[35] Y. Zhong, Q. Jiang, J. Yu, and Y. Ma. DexGrasp Anything: Towards universal robotic dex-
+     terous grasping with physics awareness. In Proceedings of the Computer Vision and Pattern
+     Recognition Conference, pages 22584–22594, 2025.
+
+[36] Z. Weng, H. Lu, D. Kragic, and J. Lundell. DexDiffuser: Generating dexterous grasps with
+     diffusion models. IEEE Robotics and Automation Letters, 9(12):11834–11840, 2024. doi:
+     10.1109/LRA.2024.3498776.
+
+[37] Y. Jia, Y. Jiang, K. Lv, Y. Ren, and X. Li. Arm-aware guided dexterous grasp generation with
+     arm-agnostic grasp models. IEEE Robotics and Automation Letters, 11(5):5875–5882, 2026.
+     doi:10.1109/lra.2026.3674025.
+
+
+                                                12
+[38] M. Du and S. Song. DynaGuide: Steering diffusion polices with active dynamic guidance. In
+     Advances in Neural Information Processing Systems, volume 38, pages 44192–44221. Curran
+     Associates, Inc., 2025. doi:10.52202/085713-1473.
+
+[39] Y. Wang, L. Wang, Y. Du, B. Sundaralingam, X. Yang, Y.-W. Chao, C. Pérez-D’Arpino,
+     D. Fox, and J. Shah. Inference-time policy steering through human interactions. In 2025 IEEE
+     International Conference on Robotics and Automation (ICRA), pages 15626–15633. IEEE,
+     2025. doi:10.1109/icra55743.2025.11127931.
+
+[40] W. Jung, U. A. Mishra, N. R. Arachchige, Y. Chen, D. Xu, and S. Kousik. Joint model-based
+     model-free diffusion for planning with constraints. In Proceedings of The 9th Conference on
+     Robot Learning, volume 305 of Proceedings of Machine Learning Research, pages 4328–4350.
+     PMLR, 2025. URL https://proceedings.mlr.press/v305/jung25d.html.
+
+[41] H. Gupta, X. Guo, H. Ha, C. Pan, M. Cao, D. Lee, S. Scherer, S. Song, and G. Shi. UMI-
+     on-Air: Embodiment-aware guidance for embodiment-agnostic visuomotor policies. In 2026
+     IEEE International Conference on Robotics and Automation (ICRA), pages 9719–9726, 2026.
+     doi:10.1109/icra57385.2026.11696455.
+
+[42] A. D. Ames, S. Coogan, M. Egerstedt, G. Notomista, K. Sreenath, and P. Tabuada. Control
+     barrier functions: Theory and applications. In 2019 18th European Control Conference (ECC),
+     pages 3420–3431. IEEE, 2019. doi:10.23919/ECC.2019.8796030.
+
+[43] S. Hu, Z. Liu, S. Liu, J. Cen, Z. Meng, S. Wang, X. Li, and X. He. VLSA: Vision-language-
+     action models with plug-and-play safety constraint layer. arXiv preprint arXiv:2512.11891,
+     2025. URL https://arxiv.org/abs/2512.11891v2.
+
+[44] L. Brunke, Y. Zhang, R. Römer, J. Naimer, N. Staykov, S. Zhou, and A. P. Schoellig. Semanti-
+     cally safe robot manipulation: From semantic scene understanding to motion safeguards. IEEE
+     Robotics and Automation Letters, 10(5):4810–4817, 2025. doi:10.1109/lra.2025.3553046.
+
+[45] K. P. Wabersich and M. N. Zeilinger. A predictive safety filter for learning-based control
+     of constrained nonlinear dynamical systems. Automatica, 129:109597, 2021. doi:10.1016/j.
+     automatica.2021.109597.
+
+[46] S. Gros, M. Zanon, and A. Bemporad. Safe reinforcement learning via projection on a safe
+     set: How to achieve optimality? IFAC-PapersOnLine, 53(2):8076–8081, 2020. doi:10.1016/j.
+     ifacol.2020.12.2276.
+
+[47] Y. Liu, B. Ou, and H. Zhang. CoFreeVLA: Short-horizon collision-free dual-arm manipulation
+     via vision-language-action model and risk estimation. arXiv preprint arXiv:2601.21712, 2026.
+     URL https://arxiv.org/abs/2601.21712v3.
+
+[48] H. Li, Q. Feng, Z. Zheng, J. Feng, Z. Chen, and A. Knoll. Language-guided object-centric dif-
+     fusion policy for generalizable and collision-aware manipulation. In 2025 IEEE International
+     Conference on Robotics and Automation (ICRA), pages 12834–12841. IEEE, 2025.
+
+[49] H. Deng, W. Guo, Q. Wang, Z. Wu, and Z. Wang. SafeBimanual: Diffusion-based trajec-
+     tory optimization for safe bimanual manipulation. In Proceedings of The 9th Conference on
+     Robot Learning, volume 305 of Proceedings of Machine Learning Research, pages 3218–3238.
+     PMLR, 2025. URL https://proceedings.mlr.press/v305/deng25c.html.
+
+[50] A. Dastider, H. Fang, and M. Lin. APEX: Ambidextrous dual-arm robotic manipulation using
+     collision-free generative diffusion models. In 2024 IEEE/RSJ International Conference on
+     Intelligent Robots and Systems (IROS), pages 9526–9533. IEEE, 2024. doi:10.1109/iros58592.
+     2024.10802655.
+
+
+                                               13
+[51] A. Fishman, A. Murali, C. Eppner, B. Peele, B. Boots, and D. Fox. Motion policy networks.
+     In Proceedings of The 6th Conference on Robot Learning, volume 205 of Proceedings of Ma-
+     chine Learning Research, pages 967–977. PMLR, 2023. URL https://proceedings.mlr.
+     press/v205/fishman23a.html.
+[52] J. Carvalho, A. T. Le, M. Baierl, D. Koert, and J. Peters. Motion planning diffusion:
+     Learning and planning of robot motions with diffusion models. In 2023 IEEE/RSJ Interna-
+     tional Conference on Intelligent Robots and Systems (IROS), pages 1916–1923, 2023. doi:
+     10.1109/IROS55552.2023.10342382.
+[53] K. Lv, M. Yu, Y. Jia, C. Zhang, and X. Li. Kinematics-aware diffusion policy with consistent
+     3D observation and action space for whole-arm robotic manipulation. IEEE Robotics and
+     Automation Letters, 11(6):7340–7347, 2026. doi:10.1109/lra.2026.3685437.
+[54] Q. Lv, H. Li, X. Deng, R. Shao, Y. Li, J. Hao, L. Gao, M. Y. Wang, and L. Nie. Spatial-
+     temporal graph diffusion policy with kinematic modeling for bimanual robotic manipulation.
+     In 2025 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), pages
+     17394–17404, 2025. doi:10.1109/cvpr52734.2025.01621.
+
+[55] K. Chen, Z. Bi, G. Zhao, C. Zheng, Y. Li, H. Zhao, and J. Ma. SAMP: Spatial anchor-based
+     motion policy for collision-aware robotic manipulators. arXiv preprint arXiv:2509.11185,
+     2025.
+[56] A. Fishman, A. Walsman, M. Bhardwaj, W. Yuan, B. Sundaralingam, B. Boots, and D. Fox.
+     Avoid everything: Model-free collision avoidance with expert-guided fine-tuning. In Proceed-
+     ings of The 8th Conference on Robot Learning, volume 270 of Proceedings of Machine Learn-
+     ing Research, pages 1925–1948. PMLR, 2025. URL https://proceedings.mlr.press/
+     v270/fishman25a.html.
+[57] Y. Zhou, C. Barnes, J. Lu, J. Yang, and H. Li. On the continuity of rotation representations in
+     neural networks. In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern
+     Recognition, pages 5745–5753, 2019.
+[58] H. Ma, S. Bodmer, A. Carron, M. Zeilinger, and M. Muehlebach. Constraint-aware diffusion
+     guidance for robotics: Real-time obstacle avoidance for autonomous racing. In Proceedings of
+     The 9th Conference on Robot Learning, volume 305 of Proceedings of Machine Learning Re-
+     search, pages 1756–1776. PMLR, 2025. URL https://proceedings.mlr.press/v305/
+     ma25a.html.
+[59] S. Tao, F. Xiang, A. Shukla, Y. Qin, X. Hinrichsen, X. Yuan, C. Bao, X. Lin, Y. Liu, T.-K. Chan,
+     Y. Gao, X. Li, T. Mu, N. Xiao, A. Gurha, V. N. Rajesh, Y. W. Choi, Y.-R. Chen, Z. Huang,
+     R. Calandra, R. Chen, S. Luo, and H. Su. Demonstrating GPU parallelized robot simulation
+     and rendering for generalizable embodied AI with ManiSkill3. In Proceedings of Robotics:
+     Science and Systems, 2025. doi:10.15607/RSS.2025.XXI.021.
+
+
+
+
+                                                 14
+A     Method Details
+A.1   Cartesian Action Conversion and Pose-Twist Mapping
+
+The main text writes the Cartesian denoising residual compactly as Tpose (a−1 t,i at−1,i ). Here we make
+this notation explicit for the 9D pose component of the Cartesian action. Let the chunk-start end-
+effector pose be T0 = (p0 , R0 ) and let ai = [δpi , ri ], where ri ∈ R6 is the continuous 6D rotation
+representation. We convert ai into a world-frame pose through
+                Φ(ai ; T0 ) = (pi , Ri ),       pi = p0 + R0 δpi ,       Ri = R0 ϕ6D (ri ),         (8)
+where ϕ6D (·) maps the 6D rotation representation to SO(3) [57]. The shorthand a−1
+                                                                                t,i at−1,i in the
+main text therefore denotes the relative transform
+                            Φ(at,i ; T0 )−1 Φ(at−1,i ; T0 ) = (∆pt,i , ∆Rt,i ).                     (9)
+The pose-twist operator then returns
+                                                                                 
+                                                                         ∆pt,i
+                    ξt,i = Tpose Φ(at,i ; T0 )−1 Φ(at−1,i ; T0 ) =
+                                                                
+                                                                                    ,              (10)
+                                                                       Log(∆Rt,i )
+where Log : SO(3) → R3 is the rotation-vector map.
+The joint-space initialization follows (3). In experiments, q start is the current robot joint config-
+uration at the beginning of the action chunk. Cartesian Gaussian noise is converted relative to T0 ,
+represented as a pose twist, and locally mapped to joint perturbations with the damped Jacobian
+pseudo-inverse. During denoising, the local kinematic approximation ξt,i ≈ JE (qt,i )∆qt,i yields
+(4). The per-joint clipping in Eqs. (3) and (4) is used to avoid large local linearization errors and
+unstable motions near singularities.
+
+A.2   Whole-Body SDF Representation
+
+The whole-body safety function h(q) is computed through cuRobo’s collision geometry and signed-
+distance interfaces. The robot body is approximated by a set of collision spheres attached to the
+robot links, and we query the SDF value and gradient of these spheres with respect to known obstacle
+geometry. Let dj (q) denote the signed distance returned for the j-th sphere at configuration q, where
+the convention is that positive values indicate penetration and negative values indicate clearance.
+Under this convention, the exact worst signed distance over all robot collision spheres is
+                                            dmax (q) = max dj (q).                                 (11)
+                                                          j
+
+Equivalently, under the paper’s convention that positive h(q) indicates clearance and negative values
+indicate penetration, the exact whole-body clearance is hexact (q) = −dmax (q).
+Using the exact max gives the correct worst-sphere value but can introduce abrupt gradient switches
+when different collision spheres become the maximum. For smoother guidance gradients, we use a
+normalized smooth maximum over only the top-k largest cuRobo signed distances. Let K(q) be the
+indices of the k largest values in {dj (q)}j , and let m(q) = maxj∈K(q) dj (q). We compute
+                                                                                
+                                         1        1   X
+                   demax (q) = m(q) + log                exp (τ [dj (q) − m(q)]) ,           (12)
+                                        τ         k
+                                                     j∈K(q)
+
+where τ is the smoothmax temperature. The CBF safety value used by the QP is
+                                             h(q) = −demax (q).                                    (13)
+Because (12) is a smooth approximation to the exact max over spheres, it can introduce a small bias
+in the estimated worst distance. We use it because the smoother gradient is more stable for local
+guidance than the discontinuous gradient of the exact max. If the opposite SDF sign convention is
+used, the same idea becomes a top-k smooth minimum over clearances.
+
+
+                                                     15
+In the experiments, obstacles are modeled as known cuboids in both simulation and real-world
+evaluation. We therefore assume access to obstacle pose and shape during deployment; perception
+of unknown obstacles is outside the scope of this work. Fig. 8 illustrates the representation: the
+physical obstacle layout is converted into known cuboids, while the robot body is approximated by
+link-attached collision spheres for whole-body SDF queries.
+
+
+
+
+Figure 8: Whole-body SDF representation. The left image shows the real scene. The right image
+shows the corresponding cuRobo scene used for SDF queries, where the robot is represented by
+collision spheres and the obstacle is represented as a cuboid.
+
+
+A.3     CBF-Inspired QP Details
+
+The main text derives the CBF-inspired nonlinear guidance objective and its linearized QP form.
+Here we provide additional details omitted for space. For each horizon step, (6) can be written as
+                                   1
+                                min ∆q ⊤ H∆q,           s.t.   a⊤ ∆q ≥ b,                            (14)
+                                ∆q 2
+
+where
+                     diff                            diff
+                                                                      H = JE⊤ W JE + λcbf I.
+                                                           
+           a = ∇q h(qt−1,i ),      b = γt dsafe − h(qt−1,i ) ,                                       (15)
+
+The scalar γt is the scheduled constraint strength at diffusion timestep t. Consistent with the reverse
+denoising update in the main text, t decreases from T − 1 to 0 during inference. Following [58], we
+use                                            
+                                             t                             1
+                    γt = γ · σ β · c −                ,     σ(z) =                ,                (16)
+                                          T −1                      1 + exp(−z)
+where γ is the base constraint strength. We set the slope β to 50 and the transition point c to 0.7 in all
+experiments. This schedule gives smaller constraint strength in early denoising steps and approaches
+γ in later steps, when samples are closer to the data manifold and less likely to be washed out by
+subsequent denoising updates. Fig. 9 visualizes this schedule for the default T = 16 denoising steps
+and γ = 1.0. The QP uses the nonnegative right-hand side max(b, 0), so configurations already
+satisfying the safety margin receive zero correction from the constraint.
+The closed-form solution follows from the KKT conditions of the single-constraint QP. With the
+clipped right-hand side b̄ = max(b, 0), the Lagrangian is
+                                     1 ⊤
+                       L(∆q, µ) =      ∆q H∆q + µ(b̄ − a⊤ ∆q),              µ ≥ 0.                   (17)
+                                     2
+Stationarity gives H∆q − µa = 0, hence ∆q = µH −1 a. If b̄ = 0, the unconstrained minimizer
+∆q = 0 is feasible. Otherwise, complementary slackness makes the constraint active, so a⊤ ∆q =
+
+
+                                                   16
+                                             Scheduled guidance strength
+                            1.0
+                                                                                 late
+                            0.8
+
+                            0.6
+
+
+
+
+                       γt
+                            0.4
+
+                            0.2
+                                  early
+                            0.0
+                                   15         12       9       6        3         0
+                                          Diffusion timestep t (reverse order)
+
+Figure 9: Scheduled constraint strength γt over reverse denoising steps. The guidance is weak in
+early noisy steps and approaches the base scale γ in later steps.
+
+
+µa⊤ H −1 a = b̄ and µ = b̄/(a⊤ H −1 a). The resulting solution is
+                                     
+                                     0,
+                                                               b ≤ 0,
+                             ∆q ⋆ =           b                                                 (18)
+                                     
+                                      ⊤ −1           H −1 a, b > 0,
+                                        a H a+ε
+where ε is a small numerical stabilizer. The case b ≤ 0 corresponds to a locally satisfied safety
+constraint, for which the unconstrained minimizer ∆q = 0 is feasible. The update is then clipped
+as in (7). The QP is solved over the arm joints only; the gripper command is not modified by
+the collision-avoidance correction. The task-preservation metric uses the end-effector geometric
+Jacobian with separate position and rotation weights. Because the method uses a local linearization
+and clipped updates, the guidance should be interpreted as an efficient feasible correction direction
+rather than a formal global safety certificate.
+
+B     Implementation Details
+B.1   Diffusion Policy Architecture
+
+We use the same Cartesian diffusion-policy architecture across all embodiments. In both simula-
+tion and real-world experiments, RGB observations are encoded with the pretrained CLIP ViT-B/16
+backbone (vit base patch16 clip 224.openai) loaded through timm and finetuned during pol-
+icy training. The resulting observation feature is used as a global condition for a conditional 1D
+U-Net denoiser over the action chunk. The denoiser takes a noisy Cartesian action sequence and
+a diffusion timestep as input, and predicts the noise ϵθ used by the reverse diffusion step. At de-
+ployment, we use a DDIM scheduler with 16 denoising steps. The action sequence has horizon H
+and action dimension 10, consisting of relative end-effector translation, a continuous 6D rotation
+representation, and one gripper command. During deployment, E MBODI S TEER keeps this trained
+denoiser unchanged and only changes the sampling variable from Cartesian actions to target-robot
+joint trajectories.
+
+B.2   Hyperparameters
+
+Table 3 lists the hyperparameters used for training and deployment.
+
+B.3   Runtime Breakdown
+
+Fig. 10 reports the measured runtime breakdown of one guided joint-space inference call on an RTX
+4070 Ti SUPER, including all 16 reverse-diffusion steps. The full E MBODI S TEER inference time
+is 103 ms, corresponding to approximately 9.7 Hz deployment. The base Cartesian policy already
+
+
+                                                       17
+Table 3: Training and deployment hyperparameters.
+ Quantity                       Value                      Notes
+ Observation horizon            2                          Diffusion policy input setting.
+ Action horizon H               16                         Predicted action chunk length.
+ Execution horizon              16 in simulation, 6        Number of actions executed before replanning.
+                                in real world.
+ Visual backbone                CLIP ViT-B/16              vit base patch16 clip 224.openai               loaded
+                                                           through timm, pretrained and finetuned.
+ U-Net channels                 [256, 512, 1024]           Conditional 1D U-Net downsampling dimensions.
+ Diffusion step embedding       128                        Timestep embedding dimension.
+ Diffusion training timesteps   50                         Squared-cosine beta schedule and epsilon prediction.
+ Inference denoising steps      16                         DDIM reverse diffusion steps at deployment.
+ Control frequency              10                         Simulation and real-world control rate.
+ Training epochs                120                        Used for both simulation and real-world policies.
+ Batch size                     128 in simulation,         Training batch size for simulation and real-world
+                                64 in real world.          checkpoints.
+ Optimizer                      AdamW                      Learning rate 3 × 10−4 , betas (0.95, 0.999), weight
+                                                           decay 10−6 .
+ Learning-rate schedule         Cosine                     2000 warmup steps.
+ EMA                            0.9999 max decay           EMA enabled during training.
+ Image augmentation             Crop + color jitter        Random crop ratio 0.95; brightness 0.3, contrast 0.4,
+                                                           saturation 0.5, hue 0.08.
+ Noise initialization scale α   0.1                        Scale for Jacobian-projected noise.
+ Jacobian damping λpinv         0.001                      Used in JE+ .
+ Joint update clip ∆qmax        0.5                        Used in joint denoising update.
+ Safety margin dsafe            0.05∼0.10                  Task-dependent; set to 0.05, 0.07, or 0.10 by obstacle
+                                                           layout.
+ SDF aggregation top-k          4                          Number of critical collision spheres.
+ Smoothmax temperature τ        20.0                       Temperature in (12).
+ Base constraint strength γ     1.0                        Base multiplier in (16).
+ QP regularization λcbf         0.01                       Joint-space regularization.
+ Task position weight           1.0                        Position rows in JE⊤ W JE .
+ Task rotation weight           0.1                        Rotation rows in JE⊤ W JE .
+                      cbf
+ CBF update clip ∆qmax          0.1                        Clipping applied to the guidance update.
+
+
+
+requires observation encoding and U-Net denoising, which account for 46.8 ms. The remaining
+measured time is introduced by joint-space lifting, whole-body SDF queries, CBF-QP guidance,
+and associated runtime overhead.
+
+B.4   Baseline Implementation Details
+
+Table 4 summarizes how each baseline is implemented. All baselines use the same trained Cartesian
+policy checkpoint for a given task.
+
+
+C     Simulation Results
+
+C.1   Task Definitions and Evaluation Protocol
+
+The simulation benchmark contains three manipulation tasks: P LACE T OAST, T URN O N FAUCET,
+and M AKE C OFFEE. Cartesian policies are trained from obstacle-free floating-gripper demonstra-
+tions generated by task-specific motion planning, and are evaluated zero-shot on robot embodiments
+with different kinematics and arm geometries. In obstacle-present settings, obstacles are introduced
+only at test time. Success rate (TSR), maximum reward per episode (RWD), and collision occur-
+rence rate (COR) are reported as in the main text.
+
+
+                                                      18
+      Component                 Included operations                      ms    %
+      Base Cartesian policy components
+      Diffusion U-Net          U-Net denoising, 16 steps                41.2   39.9
+      Observation Encoder      Image/state observation encoding         5.6    5.4
+      Base policy subtotal     Measured base-policy components          46.8   45.4                          Other
+      Additional E MBODI S TEER components                                                                             16%
+      Kinematic Mapping        FK, Jacobian, DLS, twist                 13.5   13.1                  I/O
+                                                                                                   SDF                                         U-Net
+      CBF Guidance             CBF autograd, QP, linearization          11.5   11.2                                                      40%
+                               setup                                                          Encoder        5%
+      Collision SDF Query      Sphere FK, SDF query, world setup        2.8    2.7
+                                                                                                                         103 ms
+      Pose / Norm. / Scheduler Pose conversion, normalizer, sched-      11.1   10.8                          11%
+                                                                                            Pose/Sched.
+                               uler step
+      I/O and Action Format- Obs. preprocessing, joint tensor, ac-       1.0   1.0                                     13%   11%
+      ting                     tion conversion
+                                                                                                          Kinematics               CBF
+      Other Runtime Overhead Uninstrumented loop/PyTorch over-          16.3   15.8
+                               head
+      Added subtotal           Joint-space lifting and guidance over-   56.2   54.6
+                               head
+      Full total                Guided joint-space inference            103.0 100.0
+
+Figure 10: Runtime breakdown for one guided joint-space inference call on an RTX 4070 Ti SUPER.
+
+Table 4: Baseline implementation details.
+      Method                 Implementation
+      EE                     Runs the Cartesian diffusion policy in its original action space and executes the
+                             predicted end-effector actions without collision-aware guidance.
+      Joint                  Uses the same joint-space denoising procedure as E MBODI S TEER, including FK
+                             queries to the frozen Cartesian denoiser and damped Jacobian updates, but does not
+                             apply collision guidance.
+      EE w/ Sampling         Keeps Cartesian denoising unchanged, samples multiple candidate action chunks,
+                             realizes them through the target robot, and selects the candidate with the largest
+                             clearance. Number of candidates: 16.
+      EE w/ CBF              Keeps Cartesian denoising unchanged, solves IK for the generated action chunk,
+                             and applies a one-shot CBF-QP correction after generation.
+      Joint w/ CG            Adds collision-cost gradient guidance during joint-space denoising. Unlike E M -
+                             BODI S TEER , the update is not explicitly regularized by the task-space QP objective,
+                             so whole-body collision gradients can perturb the end-effector trajectory.
+
+
+As illustrated in Fig. 3, the benchmark uses the same three tasks and obstacle layouts across 9 robot
+embodiments. We therefore avoid duplicating the task and robot lists here; the appendix focuses on
+the complete per-robot quantitative results and guidance ablations.
+
+C.2     Full Quantitative Results
+
+Table 5 reports the per-robot simulation results behind Table 1. For E MBODI S TEER, the listed
+guidance strengths match the main-paper setting for each task.
+
+Table 5: Full per-robot simulation results. Obs. indicates whether obstacles are present during
+evaluation; TSR is success-once rate, RWD is maximum reward per episode, and COR is collision
+occurrence rate. COR is reported only for obstacle-present settings.
+   Obs. Method         Robot      TSR↑ RWD↑ COR↓               Robot     TSR↑ RWD↑ COR↓           Robot              TSR↑ RWD↑ COR↓
+  P LACE T OAST
+                        UR5      100.0% 1.000         –        Panda     100.0% 1.000   –        xArm6            100.0% 1.000             –
+                       xArm7     98.0% 0.989          –         iiwa7    98.0% 0.989    –       Gen3-6D            81.0% 0.879             –
+              EE
+                      Gen3-7D     98.0% 0.989         –        Rizon4    99.0% 0.991    –        Sawyer            97.0% 0.984             –
+   w/o
+   Obs.                                                                                            Avg.              96.8%   0.980         –
+
+                                                                                                           Continued on next page
+
+
+
+
+                                                                    19
+Obs. Method        Robot   TSR↑ RWD↑ COR↓         Robot     TSR↑ RWD↑ COR↓          Robot    TSR↑ RWD↑ COR↓
+
+                  UR5      100.0% 1.000     –     Panda     100.0% 1.000     –      xArm6    98.0%   0.988    –
+                 xArm7     99.0% 0.995      –      iiwa7    98.0% 0.989      –     Gen3-6D   73.0%   0.827    –
+       Joint
+                Gen3-7D     85.0% 0.907     –     Rizon4    98.0% 0.983      –      Sawyer   99.0%   0.995    –
+                                                                                    Avg.     94.4%   0.965    –
+                  UR5      39.0%   0.560 50.0%    Panda     46.0%   0.585 54.0%     xArm6    45.0%   0.676 52.0%
+                 xArm7     48.0%   0.695 56.0%     iiwa7    47.0%   0.689 49.0%    Gen3-6D   36.0%   0.611 51.0%
+        EE
+                Gen3-7D    43.0%   0.665 51.0%    Rizon4    42.0%   0.552 51.0%     Sawyer   45.0%   0.676 59.0%
+                                                                                    Avg.     43.4%   0.634 52.6%
+                  UR5      48.0%   0.626 62.0%    Panda     54.0%   0.651 46.0%     xArm6    55.0%   0.736 49.0%
+       EE w/     xArm7     52.0%   0.717 50.0%     iiwa7    44.0%   0.663 40.0%    Gen3-6D   36.0%   0.613 47.0%
+       Samp.    Gen3-7D    45.0%   0.677 53.0%    Rizon4    48.0%   0.601 62.0%     Sawyer   42.0%   0.661 53.0%
+
+ w/                                                                                 Avg.     47.1%   0.661 51.3%
+Obs.              UR5      76.0%   0.797 11.0%    Panda     64.0%   0.692 17.0%     xArm6    75.0%   0.849 8.0%
+       EE w/     xArm7     66.0%   0.796 14.0%     iiwa7    62.0%   0.768 14.0%    Gen3-6D   62.0%   0.766 5.0%
+       CBF      Gen3-7D    68.0%   0.809 13.0%    Rizon4    50.0%   0.580 37.0%     Sawyer   69.0%   0.816 19.0%
+                                                                                    Avg.     65.8%   0.764 15.3%
+                  UR5      35.0%   0.386   0.0%   Panda     76.0%   0.789   0.0%    xArm6    62.0%   0.752   0.0%
+       Joint     xArm7     67.0%   0.786   0.0%    iiwa7    44.0%   0.628   1.0%   Gen3-6D   54.0%   0.699   0.0%
+       w/ CG    Gen3-7D    57.0%   0.721   0.0%   Rizon4    62.0%   0.665   0.0%    Sawyer   62.0%   0.753   1.0%
+                                                                                    Avg.     57.7%   0.687   0.2%
+                  UR5      78.0%   0.807   0.0%   Panda     82.0%   0.842 3.0%      xArm6    77.0%   0.859 0.0%
+                 xArm7     68.0%   0.805   0.0%    iiwa7    84.0%   0.905 9.0%     Gen3-6D   54.0%   0.712 0.0%
+       Ours
+                Gen3-7D    76.0%   0.853   1.0%   Rizon4    82.0%   0.849 16.0%     Sawyer   72.0%   0.831 12.0%
+                                                                                    Avg.     74.8%   0.829   4.6%
+T URN O N FAUCET
+                 Panda     81.0%   0.943    –     xArm6     99.0%   0.998    –      xArm7    78.0%   0.937    –
+                 UR5       90.0%   0.918    –      iiwa7    87.0%   0.964    –     Gen3-6D   96.0%   0.988    –
+        EE
+                Gen3-7D    53.0%   0.880    –     Rizon4    73.0%   0.822    –      Sawyer   95.0%   0.987    –
+w/o
+Obs.                                                                                Avg.     83.6%   0.937    –
+                  UR5      88.0%   0.912    –     Panda     90.0%   0.974    –      xArm6    100.0% 1.000     –
+                 xArm7     90.0%   0.971    –      iiwa7    91.0%   0.975    –     Gen3-6D    95.0% 0.988     –
+       Joint
+                Gen3-7D    63.0%   0.909    –     Rizon4    87.0%   0.952    –      Sawyer    87.0% 0.936     –
+                                                                                    Avg.     87.9%   0.957    –
+                  UR5      11.0%   0.417 86.0%    Panda     23.0%   0.471 94.0%     xArm6    26.0%   0.791 89.0%
+                 xArm7     41.0%   0.823 61.0%     iiwa7    66.0%   0.915 28.0%    Gen3-6D   73.0%   0.931 41.0%
+        EE
+                Gen3-7D    42.0%   0.860 40.0%    Rizon4    12.0%   0.657 88.0%     Sawyer   80.0%   0.904 29.0%
+                                                                                    Avg.     41.6%   0.752 61.8%
+                  UR5       6.0%   0.453 86.0%    Panda     35.0%   0.554 87.0%     xArm6    31.0%   0.811 84.0%
+       EE w/     xArm7     32.0%   0.789 47.0%     iiwa7    69.0%   0.911 18.0%    Gen3-6D   74.0%   0.935 28.0%
+       Samp.    Gen3-7D    50.0%   0.874 21.0%    Rizon4    13.0%   0.665 90.0%     Sawyer   85.0%   0.911 18.0%
+
+ w/                                                                                 Avg.     43.9%   0.767 53.2%
+Obs.              UR5      33.0%   0.506 29.0%    Panda     48.0%   0.661 46.0%     xArm6    60.0%   0.857 36.0%
+       EE w/     xArm7     55.0%   0.833 26.0%     iiwa7    78.0%   0.945 9.0%     Gen3-6D   87.0%   0.942 12.0%
+       CBF      Gen3-7D    48.0%   0.851 1.0%     Rizon4     8.0%   0.632 97.0%     Sawyer   90.0%   0.949 13.0%
+                                                                                    Avg.     56.3%   0.797 29.9%
+                  UR5      8.0%    0.448 88.0%    Panda      7.0%   0.339 82.0%     xArm6    6.0%    0.432 75.0%
+       Joint     xArm7     0.0%    0.239 65.0%     iiwa7    12.0%   0.501 42.0%    Gen3-6D   33.0%   0.667 30.0%
+       w/ CG    Gen3-7D    11.0%   0.481 23.0%    Rizon4     2.0%   0.173 70.0%     Sawyer   14.0%   0.350 61.0%
+                                                                                    Avg.     10.3%   0.403 59.6%
+                  UR5      32.0%   0.502 23.0%    Panda     57.0%   0.802 42.0%     xArm6    75.0%   0.900 30.0%
+                 xArm7     52.0%   0.842 28.0%     iiwa7    76.0%   0.926 17.0%    Gen3-6D   90.0%   0.971 7.0%
+       Ours
+                Gen3-7D    61.0%   0.897 2.0%     Rizon4    15.0%   0.744 88.0%     Sawyer   87.0%   0.916 7.0%
+                                                                                    Avg.     60.6%   0.833 27.1%
+M AKE C OFFEE
+
+                                                                                        Continued on next page
+
+
+
+
+                                                       20
+   Obs. Method      Robot    TSR↑ RWD↑ COR↓         Robot     TSR↑ RWD↑ COR↓           Robot     TSR↑ RWD↑ COR↓
+
+                     UR5     94.0%   0.952    –     Panda     94.0%   0.951    –       xArm6     87.0%   0.917    –
+                    xArm7    90.0%   0.943    –      iiwa7    85.0%   0.913    –      Gen3-6D    93.0%   0.960    –
+           EE
+                   Gen3-7D   94.0%   0.965    –     Rizon4    88.0%   0.904    –       Sawyer    82.0%   0.881    –
+   w/o
+   Obs.                                                                                Avg.      89.7%   0.932    –
+                     UR5     94.0%   0.951    –     Panda     93.0%   0.943    –       xArm6     91.0%   0.937    –
+                    xArm7    90.0%   0.936    –      iiwa7    92.0%   0.959    –      Gen3-6D    95.0%   0.975    –
+          Joint
+                   Gen3-7D   88.0%   0.927    –     Rizon4    80.0%   0.833    –       Sawyer    84.0%   0.900    –
+                                                                                       Avg.      89.7%   0.929    –
+                     UR5      8.0%   0.277 85.0%    Panda     24.0%   0.408 60.0%      xArm6     27.0%   0.536 70.0%
+                    xArm7    28.0%   0.540 69.0%     iiwa7    26.0%   0.548 59.0%     Gen3-6D    25.0%   0.497 45.0%
+           EE
+                   Gen3-7D   24.0%   0.513 47.0%    Rizon4    24.0%   0.385 44.0%      Sawyer    14.0%   0.401 46.0%
+                                                                                       Avg.      22.2%   0.456 58.3%
+                     UR5      8.0%   0.243 87.0%    Panda     24.0%   0.393 63.0%      xArm6     24.0%   0.539 71.0%
+          EE w/     xArm7    30.0%   0.577 64.0%     iiwa7    39.0%   0.635 56.0%     Gen3-6D    20.0%   0.490 56.0%
+          Samp.    Gen3-7D   24.0%   0.523 52.0%    Rizon4    23.0%   0.384 56.0%      Sawyer    25.0%   0.516 35.0%
+
+    w/                                                                                 Avg.      24.1%   0.478 60.0%
+   Obs.              UR5     19.0%   0.314   8.0%   Panda     62.0%   0.683 11.0%      xArm6     58.0%   0.699 14.0%
+          EE w/     xArm7    48.0%   0.615   2.0%    iiwa7    66.0%   0.762 4.0%      Gen3-6D    67.0%   0.769 6.0%
+          CBF      Gen3-7D   43.0%   0.574   4.0%   Rizon4    39.0%   0.494 21.0%      Sawyer    38.0%   0.543 7.0%
+                                                                                       Avg.      48.9%   0.606   8.6%
+                     UR5     13.0%   0.287 79.0%    Panda     18.0%   0.333 51.0%      xArm6     29.0%   0.528 56.0%
+          Joint     xArm7    31.0%   0.519 36.0%     iiwa7    17.0%   0.385 28.0%     Gen3-6D    31.0%   0.541 39.0%
+          w/ CG    Gen3-7D   33.0%   0.544 36.0%    Rizon4     5.0%   0.183 13.0%      Sawyer    25.0%   0.493 27.0%
+                                                                                       Avg.      22.4%   0.424 40.6%
+                     UR5     28.0%   0.387   3.0%   Panda     75.0%   0.798   4.0%     xArm6     68.0%   0.757   3.0%
+                    xArm7    64.0%   0.756   2.0%    iiwa7    73.0%   0.815   0.0%    Gen3-6D    69.0%   0.795   2.0%
+          Ours
+                   Gen3-7D   56.0%   0.662   1.0%   Rizon4    38.0%   0.481   9.0%     Sawyer    44.0%   0.574   1.0%
+                                                                                       Avg.      57.2%   0.670   2.8%
+
+
+
+C.3   Repeated Evaluations
+
+Tab. 6 reports E MBODI S TEER evaluations with three different random seeds for each task, using
+the same trained task policy. Each row averages over the nine robot embodiments, using the task
+success, maximum reward per episode, and collision occurrence metrics of the main benchmark.
+
+Table 6: Repeated E MBODI S TEER evaluations with three different random seeds for each task.
+                  Task                   Evaluation         TSR (%) ↑         RWD ↑       COR (%) ↓
+                  M AKE C OFFEE          Run 1                57.2             .670             2.8
+                                         Run 2                57.9             .677             3.4
+                                         Run 3                53.8             .649             4.2
+                  T URN O N FAUCET       Run 1                60.6             .833             27.1
+                                         Run 2                62.0             .843             23.9
+                                         Run 3                57.8             .809             29.3
+                  P LACE T OAST          Run 1                74.8             .829             4.6
+                                         Run 2                73.1             .818             5.4
+                                         Run 3                72.6             .810             4.7
+
+The aggregate mean and standard deviation of these three-seed evaluations are reported for E M -
+BODI S TEER in Tab. 2.
+
+
+C.4   Additional Ablations and Sensitivity Analyses
+
+We first analyze the main design choices and hyperparameters of E MBODI S TEER. The constraint
+strength γ controls the strength of the CBF-QP constraint relative to the diffusion update: too small
+a value may leave collisions unresolved, while too large a value can over-steer the sample and hurt
+
+
+                                                         21
+task execution. Following the linearized QP derivation, we use γ = 1.0 as the default scale and
+sweep around this value. Fig. 11 therefore visualizes a guidance-strength sensitivity analysis across
+tasks.
+
+                                                                    TSR          RWD        COR
+
+                                         PlaceToast                         TurnOnFaucet                              MakeCoffee
+                      100
+ Rate / reward x100
+
+
+
+
+                      75
+
+                      50
+
+                      25
+
+                       0
+                            0.0    0.5      1.0       1.5   2.0   0.0      0.5        1.0   1.5       2.0   0.0     0.5    1.0    1.5     2.0
+                                  Constraint strength γ                   Constraint strength γ                   Constraint strength γ
+
+
+Figure 11: CBF-QP guidance-strength sensitivity analysis. The default γ = 1.0 follows the lin-
+earized QP derivation and provides a robust task–collision tradeoff across the three tasks.
+
+The regularization weight λcbf controls how much the QP penalizes joint-space deviation from the
+denoised sample. This term is included to prevent collision avoidance from being absorbed by
+unnecessarily large joint motions. Table 7 shows that performance is stable over a broad range, with
+the default λcbf = 0.01 giving a balanced setting.
+
+Table 7: CBF-QP regularization sensitivity analysis averaged over the 9 robot embodiments used in
+the paper. The λcbf = 0.01 row corresponds to the default setting.
+                                              Task                      λcbf      TSR ↑      RWD ↑          COR ↓
+                                                                        0.000     70.8%           0.800      5.9%
+                                                                        0.001     70.0%           0.797      6.1%
+                                                                        0.005     72.4%           0.809      5.0%
+                                                                        0.010     71.8%           0.812      6.9%
+                                              P LACE T OAST
+                                                                        0.050     70.9%           0.797      5.3%
+                                                                        0.100     70.1%           0.797      5.7%
+                                                                        0.500     69.9%           0.797      5.9%
+                                                                        1.000     70.9%           0.803      7.1%
+                                                                        0.000     57.2%           0.829     26.3%
+                                                                        0.001     58.9%           0.842     25.7%
+                                                                        0.005     58.6%           0.833     24.9%
+                                                                        0.010     60.6%           0.833     27.1%
+                                              T URN O N FAUCET
+                                                                        0.050     57.0%           0.817     26.6%
+                                                                        0.100     59.6%           0.831     25.9%
+                                                                        0.500     59.7%           0.838     25.7%
+                                                                        1.000     60.2%           0.835     24.6%
+                                                                        0.000     46.3%           0.603      3.6%
+                                                                        0.001     42.4%           0.574      3.2%
+                                                                        0.005     45.3%           0.591      2.6%
+                                                                        0.010     57.2%           0.670      2.8%
+                                              M AKE C OFFEE
+                                                                        0.050     47.2%           0.606      2.0%
+                                                                        0.100     42.7%           0.570      3.4%
+                                                                        0.500     44.7%           0.590      3.6%
+                                                                        1.000     46.4%           0.603      3.6%
+
+
+We also ablate the guidance schedule by comparing the scheduled strength in (16) with a constant
+scale γt = γ = 1.0 throughout denoising. The schedule is intended to avoid strong corrections in
+early noisy denoising steps, where samples are still far from the policy distribution. Table 8 shows
+that scheduling helps preserve task performance while maintaining similar collision rates.
+
+
+                                                                                 22
+Table 8: Guidance schedule ablation averaged over the 9 robot embodiments used in the paper.
+Scheduled guidance uses Eq. (16); constant guidance keeps γt = γ = 1.0 for all denoising steps.
+                                        Task                    Guidance scale          TSR ↑           RWD ↑         COR ↓
+                                                                     Scheduled γt       71.8%            0.812        6.9%
+                                        P LACE T OAST
+                                                                      Constant γt       70.2%            0.796        5.6%
+                                                                     Scheduled γt       60.6%            0.833        27.1%
+                                        T URN O N FAUCET
+                                                                      Constant γt       57.8%            0.827        26.1%
+                                                                     Scheduled γt       57.2%            0.670        2.8%
+                                        M AKE C OFFEE
+                                                                      Constant γt       46.2%            0.593        2.8%
+
+
+
+Finally, we sweep the cost-gradient guidance scale ρ for the gradient-based baseline (Joint w/ CG).
+This verifies that the baseline is not disadvantaged by a single poorly chosen scale. As shown in
+Fig. 12, tuning ρ can reduce collisions, but the unconstrained gradient update often degrades task
+performance, especially in tasks requiring precise end-effector motion.
+
+
+                                                     CG TSR     CG RWD           CG COR             EmbodiSteer default
+
+
+                                      PlaceToast                           TurnOnFaucet                                   MakeCoffee
+ Rate / reward x100
+
+
+
+
+                      100
+
+                      75
+
+                      50
+
+                      25
+
+                       0
+
+                            01     05     1 5 5
+                                        0. 0.1 0.2
+                                                        5 5 1
+                                                      0. 0.7      01          02
+                                                                                5         05       5 .1
+                                                                                                 07 0            01         02
+                                                                                                                              5         05       5 .1
+                                                                                                                                               07 0
+                        0.       0.                             0.          0.          0.     0.              0.         0.          0.     0.
+                                      CG scale ρ                                 CG scale ρ                                    CG scale ρ
+
+
+Figure 12: Cost-gradient guidance-strength sensitivity analysis. Solid curves show the CG baseline
+under different ρ, while dashed horizontal lines show E MBODI S TEER with its default setting. Tuning
+ρ can reduce collisions, but CG consistently gives a worse task–collision tradeoff.
+
+
+
+C.5                     Obstacle-Present Training and Obstacle-Estimation Noise
+
+Obstacle-Present Training. The main benchmark trains Cartesian policies on obstacle-free demon-
+strations and introduces surrounding obstacles at deployment. To test whether exposing the Carte-
+sian policy to obstacles during training can improve its subsequent collision-aware task performance,
+we additionally train a policy on obstacle-present demonstrations and evaluate it on T URN O N -
+FAUCET. These demonstrations remain body-free: they can encode obstacle avoidance for the end
+effector, but contain neither the target robot’s joint configurations nor its whole-body collision states.
+Thus, adding obstacles to the demonstrations alone does not provide the embodiment-specific infor-
+mation needed to learn whole-body avoidance for the deployed arm. The obstacle-present training
+baseline increases TSR by 2.4 percentage points over obstacle-free training, while remaining 16.6
+percentage points below E MBODI S TEER. The comparison indicates that obstacle-present training
+alone does not recover the task performance achieved by joint-space guidance in this setting.
+Obstacle-Estimation Noise. Our guidance evaluates whole-body clearance against modeled cuboid
+obstacles. To examine how errors in that geometric input affect execution, we perturb the obstacle
+parameters supplied to guidance on M AKE C OFFEE, while keeping the evaluated scene unchanged.
+Translation and cuboid extent use standard deviations of 5 or 10 mm; rotation uses a standard devi-
+ation of 3◦ in both noise settings. Tab. 9 shows that task success decreases and collision occurrence
+increases with larger estimation noise.
+
+
+                                                                                 23
+Table 9: Obstacle-estimation noise on M AKE C OFFEE. Translation and cuboid extent share the listed
+standard deviation; rotation standard deviation is 3◦ for both perturbed settings.
+                      Translation / extent std     TSR (%) ↑         COR (%) ↓
+                      No perturbation                   57.2             2.8
+                      5 mm                              50.4             4.4
+                      10 mm                             44.6             6.8
+
+
+
+C.6   Demonstration Coverage Settings
+
+The policies used in the main experiments are trained on 200 diverse obstacle-free demonstrations.
+To separate the effects of data quantity and motion diversity, the M AKE C OFFEE ablations in Fig. 6
+retrain the Cartesian policy under two sweeps. The quantity sweep uses 20, 50, 100, and 200 demon-
+strations. The diversity sweep holds the demonstration count at 200 and scales the waypoint ran-
+domization used by the demonstration motion planner to 10%, 33%, 67%, and 100% of the original
+data-generation setting. Thus, the diversity percentages measure waypoint randomization, rather
+than the fraction of demonstrations retained. Each trained policy is evaluated with EE, EE w/ CBF,
+Joint w/ CG, and E MBODI S TEER. Fig. 6 shows increasing success with both data quantity and
+waypoint randomization, supporting broad motion coverage for guided policy deployment.
+
+C.7   Candidate Sampling Budget
+
+The EE w/ Sampling baseline generates multiple Cartesian action chunks from the frozen policy,
+realizes them on the target robot, and selects the candidate with the largest whole-body clearance.
+To examine whether a larger candidate pool can improve this strategy, we vary K from 4 to 32 on
+T URN O N FAUCET; the main benchmark uses K = 16. Tab. 10 reports success averaged over the
+nine robot embodiments. Increasing the budget yields modest gains: even K = 32 reaches 45.9%
+TSR, compared with 60.6% for E MBODI S TEER in Tab. 1. Inference latency grows approximately
+linearly with K, reaching 5.55 s per chunk at K = 16 and 10.97 s at K = 32 (Tab. 10), making
+larger candidate pools costly for closed-loop replanning.
+
+Table 10: Candidate-budget sensitivity of EE w/ Sampling on T URN O N FAUCET, averaged over
+nine robot embodiments, and inference latency (mean ± standard deviation) measured separately on
+P LACE T OAST with Panda and an RTX 4090.
+   Candidates K                     4                    8                 16                    32
+   TSR (%)                       43.1                  44.4               43.9                 45.9
+   Latency (s)       1.4803 ± 0.0255     2.8291 ± 0.0536       5.5529 ± 0.0834    10.9728 ± 0.1641
+
+
+
+C.8   Action-Chunk Continuity
+
+The QP corrects horizon states independently. We examine whether these corrections change joint-
+trajectory continuity using paired guided and unguided chunks on Panda and UR5 across the three
+tasks. Each setting uses 10 random seeds with one episode per seed, giving 60 episodes and 2,540
+paired chunks in total. Each pair shares the observation, current joint state, and diffusion random
+state; only the guided chunk is executed. These are trajectory diagnostics, rather than separate
+guided/unguided rollout performance comparisons. The gripper is excluded from all metrics.
+                                                                √
+For adjacent configurations, we measure si = ∥qi − qi−1 ∥2 / D, with q0 the current configuration
+and D the number of arm joints. We report the 95th percentile over the executed prefixes, includ-
+ing the current-state-to-first-action transition. The second-difference ratio compares the maximum
+second joint difference of guided and unguided trajectories over the executed prefix. QP activity is
+measured at the final denoising iteration over that prefix. Tab. 11 shows that the 95th-percentile step
+changes by at most 1.6% in five of six settings; T URN O N FAUCET/Panda increases by 12.7%.
+
+
+                                                  24
+Table 11: Continuity over executed action prefixes. P95 step is measured in radians; “ratio” is
+guided/unguided. r2 is the maximum second-difference ratio. QP activity is the percentage of active
+horizon-point constraints.
+                                                     P95 step P95 step                               QP active
+                     Task                  Robot                       Ratio                 r2
+                                                     unguided guided                                   (%)
+                     M AKE C OFFEE         Panda       0.0348            0.0351   1.011    1.000         10.5
+                                           UR5         0.0216            0.0216   0.999    4.582         28.7
+                     T URN O N FAUCET      Panda       0.0392            0.0442   1.127    1.000         28.8
+                                           UR5         0.0135            0.0135   1.003    1.292         54.5
+                     P LACE T OAST         Panda       0.0244            0.0246   1.007    1.000          7.7
+                                           UR5         0.0171            0.0174   1.016    2.693          7.2
+
+
+
+
+Overall, these results show that collision guidance largely preserves joint-step continuity across tasks
+and embodiments. Although the maximum second-difference ratios reach 4.58 and 2.69 on UR5 for
+M AKE C OFFEE and P LACE T OAST, respectively, the P95 step sizes in these settings change by at
+most 1.6%, indicating that the bulk of the joint-step distribution remains stable under guidance.
+
+
+
+C.9     Additional Qualitative Results
+
+Fig. 13 shows representative simulation rollouts across the three benchmark tasks. The base
+Cartesian policy often produces task-directed end-effector motion but cannot reason about out-of-
+distribution obstacles, which leads to end-effector collisions near the task object. It also ignores
+the target robot’s arm geometry, leading to arm-body obstacle contact. In contrast, E MBODI S TEER
+preserves the same task intent while steering both the end-effector and the full robot body around
+the obstacle.
+
+
+               Task: Place Toast                       Task: Turn On Faucet                            Task: Make Coffee
+ Base Cartesian Policy       EmbodiSteer    Base Cartesian Policy     EmbodiSteer         Base Cartesian Policy     EmbodiSteer
+
+
+
+
+Figure 13: Additional simulation qualitative results. The base Cartesian policy can collide at the
+end-effector or along the arm body when obstacles are added at test time, while E MBODI S TEER
+generates collision-aware whole-body motion and completes the task.
+
+
+
+
+                                                                    25
+D     Real-World Results
+
+D.1   Setup and Annotation Protocol
+
+Each real-world task uses 200 UMI handheld-gripper demonstrations collected without extra obsta-
+cles. Because these demonstrations are collected with a handheld gripper rather than a particular
+robot arm, the training data are embodiment-agnostic. For each task, a single Cartesian diffusion
+policy checkpoint is trained and shared by UR5 and Franka Panda without robot-specific finetun-
+ing. The three tasks are illustrated in Fig. 14: M AKE I CED C OFFEE requires grasping blocks from a
+bowl, which represent ice cubes, and placing them into a cup; P UT F LOWER I N VASE requires grasp-
+ing the bouquet and inserting it into the vase; and A RRANGE BANANA requires grasping a banana
+from a pen holder and placing it into a cup. For each robot-task pair, we evaluate 10 no-obstacle
+trials and 10 obstacle-present trials distributed across the obstacle types in Fig. 15. A trial is marked
+successful if the task object reaches the intended final state without timeout, object drop, or human
+intervention.
+
+                                      Task1: Make Iced Coffee
+
+
+
+
+                                     Task2: Put Flower in Vase
+
+
+
+
+                                       Task3: Arrange Banana
+
+
+
+
+Figure 14: Real-world task protocols. Each row shows representative stages of one UMI-trained
+task: M AKE I CED C OFFEE, P UT F LOWER I N VASE, and A RRANGE BANANA.
+
+Task success and collision are annotated independently. For safety in the real-world setup, obstacles
+are movable: after contact, they can be knocked over or pushed aside, unlike the fixed obstacles
+in simulation that often stop the robot motion. As a result, a rollout can still finish the task after a
+collision. COR therefore measures whether any end-effector or arm-body obstacle contact occurs
+during the rollout, separately from task success.
+
+D.2   Full Real-World Results
+
+Table 12 reports the real-world results by robot and task. Each task checkpoint is shared by both
+robots.
+
+D.3   Obstacle Layouts and Qualitative Results
+
+The real-world obstacle layouts are shown in Fig. 15. The obstacle type and pose are varied across
+episodes. These layouts require the robot to avoid collisions with both the arm links and the end
+effector.
+
+
+                                                   26
+Table 12: Real-world results by robot and task. TSR and COR are reported as success/collision
+counts over 10 trials for each robot-task pair; the total row aggregates over 60 trials.
+                                     No Obstacle Obstacle, Base Policy Obstacle, E MBODI S TEER
+    Robot              Task
+                                       TSR ↑      TSR ↑     COR ↓      TSR ↑        COR ↓
+             M AKE I CED C OFFEE        9/10       4/10      10/10      8/10         1/10
+     UR5     P UT F LOWER I N VASE      7/10       4/10       9/10      6/10         1/10
+              A RRANGE BANANA           8/10       4/10       9/10      9/10         0/10
+             M AKE I CED C OFFEE         9/10      6/10      10/10     8/10          1/10
+    Panda    P UT F LOWER I N VASE       6/10      1/10      10/10     6/10          0/10
+              A RRANGE BANANA           10/10      6/10      10/10     10/10         1/10
+     Total            All tasks         49/60     25/60      58/60     47/60         4/60
+
+
+
+
+Figure 15: Real-world obstacle layouts. The obstacles are highlighted with yellow masks. The
+obstacle type and pose are varied across episodes.
+
+
+
+Fig. 17 shows representative real-world rollouts for all three tasks. Each row compares the base
+Cartesian policy and E MBODI S TEER on both UR5 and Franka Panda. The qualitative results mirror
+the quantitative trend in Table 12: the base policy often reaches toward the task object while con-
+tacting the obstacle, whereas E MBODI S TEER modifies the whole-body motion to avoid end-effector
+and arm-body obstacles.
+
+
+
+
+     Failure Mode 1
+
+  Guidance-induced
+  distribution shift
+
+
+     Failure Mode 2
+
+ No formal collision-
+   free guarantee
+
+
+     Failure Mode 3
+
+ Guidance-disrupted
+  precision-critical
+       motion
+
+Figure 16: Representative failure modes. Guidance may move the robot into out-of-distribution
+states, fail to fully prevent collision under local linearization and clipping, or disrupt precision-
+critical pick/place motions.
+
+
+                                                  27
+                                                      Task: Make Iced Coffee
+                               UR5                                                                Franka Panda
+       Base Cartesian Policy         EmbodiSteer (Ours)                   Base Cartesian Policy                  EmbodiSteer (Ours)
+
+
+
+
+                                                      Task: Put Flower in Vase
+                               UR5                                                                Franka Panda
+       Base Cartesian Policy            EmbodiSteer                       Base Cartesian Policy                     EmbodiSteer
+
+
+
+
+                                                       Task: Arrange Banana
+                               UR5                                                                Franka Panda
+       Base Cartesian Policy            EmbodiSteer                       Base Cartesian Policy                     EmbodiSteer
+
+
+
+
+Figure 17: Real-world qualitative results. From top to bottom: M AKE I CED C OFFEE, P UT F LOWER -
+I N VASE, and A RRANGE BANANA. Each row compares the base Cartesian policy and E MBODI S-
+TEER on UR5 and Franka Panda under obstacle layouts that test end-effector and arm-body avoid-
+ance.
+
+
+                                                               28
+E    Failure Mode Analysis
+
+Fig. 16 summarizes three representative failure modes observed in our experiments. First, although
+guidance improves collision avoidance on average, a large correction can steer the robot into joint
+states that are rarely covered by the demonstrations. The frozen Cartesian policy may then receive
+observations outside its training distribution and fail to recover task progress. Second, the CBF-
+QP update is based on a local linearization and clipped joint correction, so it provides a practical
+avoidance direction rather than a formal collision-free certificate; collisions can still occur in highly
+constrained layouts or when the required correction is too large. Third, some task phases are more
+sensitive to small end-effector deviations than others. In pick-and-place tasks, for example, guidance
+applied near grasping or placement can perturb precision-critical motion and cause grasp misses,
+drops, or misplacement, even when the resulting motion avoids obstacles.
+
+
+
+
+                                                   29
+

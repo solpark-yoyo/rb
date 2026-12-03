@@ -1,0 +1,14 @@
+{
+ "tag": "rb-embodisteer:h100",
+ "ddiff_tag": "rb-embodisteer:h100",
+ "run": "rb EmbodiSteer reproduction (arXiv 2606.12965)",
+ "server": "H100 (driver 565.57.01, Docker 27.3.1) + A100 (driver 570.133.07, Docker 20.10.7); build on geonsoo RTX 4090",
+ "base": "junwha/ddiff-base:cu12.4.1-py3.10-torch-251214",
+ "python": "/ddiff-base/py3.10-torch2.9.0/.venv/bin/python",
+ "stack": "python 3.10 / torch 2.9.0+cu126 + torchvision 0.24.0+cu126 (base CUDA 12.4.1); official pin torch 2.7.1+cu128 NOT used",
+ "forks": "/opt/embodisteer/third_party/{maniskill@856cebe6,curobo@dc5840e7} (editable; cuRobo TORCH_CUDA_ARCH_LIST=8.0;8.9;9.0+PTX)",
+ "ref": "vd_jepa/env",
+ "ddiff_tar": "rb-embodisteer-h100.ddiff.tar.gz",
+ "ddiff_tar_bytes": 0,
+ "note": "ddiff_tar_bytes 는 build.sh 가 실제 크기로 채움 (아직 build 안 함, 2026-12-03). 예상 tar 1.2-2 GB (layer 압축 전 ~3.5 GB; README)"
+}
