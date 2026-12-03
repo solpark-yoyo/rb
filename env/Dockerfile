@@ -12,6 +12,7 @@ RUN bash -c uv_init_torch2.9.0
 # GitPython needs the git binary, cuRobo CUDA extensions need g++ + ninja (nvcc comes from the base CUDA 12.4.1 toolkit; checked below)
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         libvulkan1 libegl1 libgl1 libglib2.0-0 libsm6 libxext6 libxrender1 ffmpeg git g++ ninja-build \
+        pkg-config libavformat-dev libavcodec-dev libavdevice-dev libavutil-dev libswscale-dev libswresample-dev libavfilter-dev \
     && (DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends vulkan-tools || true) \
     && rm -rf /var/lib/apt/lists/*
 # NVIDIA Vulkan/EGL ICD files (from the ManiSkill fork's docker/, copied by prepare_context.sh): the container toolkit
@@ -26,7 +27,9 @@ RUN uv pip freeze --python /ddiff-base/py3.10-torch2.9.0/.venv/bin/python | grep
     && cat /workspace/constraints-base.txt && grep -q '^torch==2\.9\.0' /workspace/constraints-base.txt
 # numpy / Pillow are NOT taken from base (unlike vd_jepa): EmbodiSteer pins numpy==1.26.4 (zarr 2.16 / numcodecs 0.11 / numba) and Pillow==11.0.0
 COPY requirements.txt constraints-sim.txt /workspace/
-RUN uv pip install --no-cache --python /ddiff-base/py3.10-torch2.9.0/.venv/bin/python -c /workspace/constraints-base.txt -c /workspace/constraints-sim.txt -r /workspace/requirements.txt
+# av==10.0.0 has no cp310 wheel on PyPI (sdist only): it builds against the FFmpeg dev headers above and needs Cython<3.
+RUN echo 'Cython==0.29.37' > /workspace/build-constraints.txt \
+    && uv pip install --no-cache --build-constraint /workspace/build-constraints.txt --python /ddiff-base/py3.10-torch2.9.0/.venv/bin/python -c /workspace/constraints-base.txt -c /workspace/constraints-sim.txt -r /workspace/requirements.txt
 # pinned forks (manifest.yaml commits; .git / build / *.so / docs stripped by prepare_context.sh) at a fixed in-image path
 COPY _context/third_party/maniskill /opt/embodisteer/third_party/maniskill
 COPY _context/third_party/curobo /opt/embodisteer/third_party/curobo
