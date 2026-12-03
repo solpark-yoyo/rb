@@ -28,7 +28,7 @@ for f in maniskill curobo; do
     w="$(want "${f}")"; h="$(have "${f}")"; echo "  ${f}: have ${h} manifest ${w}"
     if [[ "${h}" != "?" && "${h}" != "${w}" && "${FORCE}" != 1 ]]; then echo "Error: ${f} commit ${h} ≠ manifest ${w} (FORCE=1 로 무시)" >&2; exit 3; fi
 done
-EXCL=(--exclude=.git --exclude=.github --exclude=build/ --exclude=dist/ --exclude='*.egg-info' --exclude=__pycache__ --exclude='*.pyc' --exclude='*.so' --exclude=.ipynb_checkpoints)
+EXCL=(--exclude=.git --exclude=.github --exclude=/build/ --exclude=/dist/ --exclude='*.egg-info' --exclude=__pycache__ --exclude='*.pyc' --exclude='*.so' --exclude=.ipynb_checkpoints)
 run mkdir -p "${CTX}/third_party" "${CTX}/vulkan" || exit 1
 run rsync -a --delete "${EXCL[@]}" --exclude=/docs/ --exclude=/figures/ "${SRC}/maniskill/" "${CTX}/third_party/maniskill/" || exit 1
 run rsync -a --delete "${EXCL[@]}" "${SRC}/curobo/" "${CTX}/third_party/curobo/" || exit 1
