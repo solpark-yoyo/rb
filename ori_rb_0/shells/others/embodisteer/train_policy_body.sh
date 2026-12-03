@@ -24,9 +24,13 @@
 #            ManiSkill_<Env>_<N>.zarr.zip, _state/<stage>.done
 #    ckpt  ROOT/ckpt/trained_ckpt/embodisteer/<task>/n_demo-<N>[_<tag>]/seed-<S>/checkpoints/latest.ckpt (+ .train_done)
 #    yaml  ROOT/examples/workflows/<task>/n_demo-<N>[_<tag>]/seed-<S>/train_pipeline.yaml
-#  Resume: rerun. A stage with its done-marker is skipped. A stage interrupted half-way is moved aside
-#  (<artifact>.partial_<time>) and restarted (the official collector/converter refuse to overwrite, and the DP
-#  workspace "resume" re-runs num_epochs from epoch 0, so restart is the exact-protocol option).
+#  Resume: rerun. A stage with its done-marker is skipped. An interrupted collect/convert is moved aside
+#  (<artifact>.partial_<time>) and restarted (the official collector/converter refuse to overwrite).
+#  train runs through utils_local/embodisteer_repro/train_resumable.py (official workspace + hydra config unchanged):
+#  it saves <ckpt>/checkpoints/resume.ckpt (model, EMA, AdamW, counters, RNG) after every epoch and a rerun continues
+#  from it with the remaining epochs and the same LR schedule. A ckpt dir from an older run (official latest.ckpt only,
+#  no optimizer) is warm-started from latest.ckpt (fresh AdamW moments; TRAIN_RESUME_APPROX=0 -> move aside + restart).
+#  Every (re)start is logged in <ckpt>/resume_history.txt; resume.ckpt is deleted once .train_done is written.
 # ===================================================================
 set -o pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../_common.sh" || exit 2
@@ -94,7 +98,14 @@ for st in ${STAGES}; do
       wf validate || exit $?; done_mark validate ;;
     train)
       if [[ -f "${CKPT}/.train_done" && -f "${CKPT}/checkpoints/latest.ckpt" ]]; then echo "[train_body] skip (done): ${CKPT}/checkpoints/latest.ckpt"; continue; fi
-      move_aside "${CKPT}"
+      RES=()
+      if [[ -f "${CKPT}/checkpoints/resume.ckpt" ]]; then
+        echo "[train_body] resume.ckpt found -> continue training (exact resume)"
+      elif [[ "${TRAIN_RESUME_APPROX:-1}" == 1 && -f "${CKPT}/checkpoints/latest.ckpt" ]]; then
+        echo "[train_body] only official latest.ckpt found -> warm start from it (approx: fresh AdamW moments)"; RES=(--approx)
+      else
+        move_aside "${CKPT}"
+      fi
       [[ "${DRY_RUN}" == 1 ]] || mkdir -p "$(dirname "${CKPT}")" "${WANDB_DIR}"
       # One training per physical GPU (~31 GB at batch 128): per-GPU lock, then wait for free memory.
       if [[ "${DRY_RUN}" != 1 ]]; then
@@ -108,11 +119,15 @@ for st in ${STAGES}; do
           echo "[train_body] $(date '+%F %T') GPU${GPU} free ${_free} MiB < ${_need}; waiting"; sleep 120
         done
       fi
-      wf train || exit $?
+      dr=(); [[ "${DRY_RUN}" == 1 ]] && dr=(--dry-run)
+      echo "+ ${PY} -m utils_local.embodisteer_repro.train_resumable --config ${YAML} ${RES[*]} ${dr[*]}"
+      (cd "${ROOT}" && "${PY}" -m utils_local.embodisteer_repro.train_resumable --config "${YAML}" "${RES[@]}" "${dr[@]}") || exit $?
       [[ "${DRY_RUN}" == 1 ]] || flock -u 9
       if [[ "${DRY_RUN}" != 1 ]]; then
         [[ -f "${CKPT}/checkpoints/latest.ckpt" ]] || { echo "[train_body] training ended without checkpoints/latest.ckpt" >&2; exit 1; }
         printf 'finished %s\nepochs %s seed %s n_demo %s robots %s\nyaml %s\n' "$(date '+%F %T')" "${EPOCHS}" "${SEED}" "${N_DEMO}" "${RUIDS}" "${YAML}" > "${CKPT}/.train_done"
+        [[ -f "${CKPT}/resume_history.txt" ]] && sed 's/^/start /' "${CKPT}/resume_history.txt" >> "${CKPT}/.train_done"
+        rm -f "${CKPT}/checkpoints/resume.ckpt"   # 2-3 GB, only needed while training is unfinished
       fi ;;
   esac
 done
